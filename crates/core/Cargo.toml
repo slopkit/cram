@@ -1,0 +1,21 @@
+[package]
+name = "cram-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+zstd.workspace = true
+zip = "2"
+nix-nar.workspace = true
+rusqlite.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

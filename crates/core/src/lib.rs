@@ -1,0 +1,15 @@
+//! cram-core: build and inspect self-extracting Nix app artifacts.
+
+pub mod artifact;
+pub mod db;
+pub mod gc;
+pub mod manifest;
+pub mod mechanism;
+pub mod nix;
+pub mod pack;
+pub mod payload;
+pub mod roots;
+pub mod store;
+pub mod update;
+
+pub use manifest::*;

@@ -1,0 +1,181 @@
+//! A user-level Nix store under the XDG data directory.
+//!
+//! On a host without a system `/nix/store`, the runtime extracts the embedded
+//! NARs here and presents them at the logical `/nix/store` via `bwrap`/`proot`.
+//! The store is written as a real Nix store (schema v10 DB) so paths can be
+//! shared between apps and, where a system Nix exists, inspected with Nix.
+
+use crate::manifest::{Manifest, PayloadEntry};
+use anyhow::{Context, Result};
+use std::path::{Path, PathBuf};
+
+/// `$CRAM_DATA_HOME`, then `$XDG_DATA_HOME`, then `$HOME/.local/share`.
+pub fn data_home() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("CRAM_DATA_HOME") {
+        if !dir.is_empty() {
+            return Ok(PathBuf::from(dir));
+        }
+    }
+    if let Some(dir) = std::env::var_os("XDG_DATA_HOME") {
+        if !dir.is_empty() {
+            return Ok(PathBuf::from(dir));
+        }
+    }
+    let home = std::env::var_os("HOME").context("HOME is not set")?;
+    Ok(PathBuf::from(home).join(".local/share"))
+}
+
+/// Root of all cram-managed state, e.g. `~/.local/share/cram`.
+pub fn root() -> Result<PathBuf> {
+    Ok(data_home()?.join("cram"))
+}
+
+/// The private store directory, e.g. `.../cram/store`.
+pub fn store_dir() -> Result<PathBuf> {
+    Ok(root()?.join("store"))
+}
+
+/// Nix state directory for the private store, e.g. `.../cram/var/nix`.
+pub fn state_dir() -> Result<PathBuf> {
+    Ok(root()?.join("var/nix"))
+}
+
+/// SQLite database path for the private store.
+pub fn db_path() -> Result<PathBuf> {
+    Ok(state_dir()?.join("db/db.sqlite"))
+}
+
+/// Payload entries that are neither in the system store nor already extracted.
+pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
+    let private_store = store_dir().ok();
+    manifest
+        .payload
+        .iter()
+        .filter(|entry| {
+            if Path::new(&entry.path).exists() {
+                return false;
+            }
+            if let (Some(store), Some(base)) = (&private_store, path_basename(&entry.path)) {
+                if store.join(base).exists() {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect()
+}
+
+fn path_basename(path: &str) -> Option<&str> {
+    path.rsplit('/').next().filter(|s| !s.is_empty())
+}
+
+/// Extract the given entries from the artifact ZIP into the private store and
+/// register them in the store DB. Returns the number of paths newly extracted.
+pub fn extract(zip_bytes: &[u8], entries: &[&PayloadEntry]) -> Result<usize> {
+    if entries.is_empty() {
+        return Ok(0);
+    }
+    let store = store_dir()?;
+    let state = state_dir()?;
+    std::fs::create_dir_all(&store)
+        .with_context(|| format!("creating private store {}", store.display()))?;
+    std::fs::create_dir_all(state.join("db"))
+        .with_context(|| format!("creating state dir {}", state.display()))?;
+
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes.to_vec()))
+        .context("embedded payload is not a valid ZIP")?;
+
+    let mut extracted = Vec::new();
+    for entry in entries {
+        let base = path_basename(&entry.path)
+            .with_context(|| format!("store path `{}` has no basename", entry.path))?;
+        let target = store.join(base);
+        if target.exists() {
+            continue;
+        }
+        let mut member = archive
+            .by_name(&entry.member)
+            .with_context(|| format!("payload member `{}` is missing", entry.member))?;
+        let mut compressed = Vec::with_capacity(entry.nar_size as usize);
+        std::io::Read::read_to_end(&mut member, &mut compressed)?;
+        let nar = zstd::decode_all(&compressed[..])
+            .with_context(|| format!("decompressing {}", entry.member))?;
+        let decoder = nix_nar::Decoder::new(std::io::Cursor::new(nar))?;
+        decoder.unpack(&target).with_context(|| {
+            format!("unpacking NAR for {} into {}", entry.path, target.display())
+        })?;
+        extracted.push(entry.path.clone());
+    }
+
+    crate::db::register_paths(&db_path()?, entries)
+        .context("registering extracted paths in the store DB")?;
+    Ok(extracted.len())
+}
+
+/// Paths (as they should appear at the logical `/nix/store`) that live in the
+/// private store and therefore need binding.
+pub fn private_binds(entries: &[&PayloadEntry]) -> Result<Vec<(String, String)>> {
+    private_binds_in(&store_dir()?, entries)
+}
+
+fn private_binds_in(store: &Path, entries: &[&PayloadEntry]) -> Result<Vec<(String, String)>> {
+    let mut binds = Vec::new();
+    for entry in entries {
+        let base = match path_basename(&entry.path) {
+            Some(b) => b,
+            None => continue,
+        };
+        let src = store.join(base);
+        if src.exists() {
+            binds.push((
+                src.to_string_lossy().into_owned(),
+                format!("/nix/store/{base}"),
+            ));
+        }
+    }
+    Ok(binds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(path: &str) -> PayloadEntry {
+        PayloadEntry {
+            path: path.to_string(),
+            nar_hash: "sha256-ignored".to_string(),
+            nar_size: 0,
+            member: String::new(),
+            references: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn nar_roundtrip_unpacks_into_target() {
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(src.path().join("hello.txt"), b"hi").unwrap();
+        let mut encoder = nix_nar::Encoder::new(src.path()).unwrap();
+        let mut nar = Vec::new();
+        std::io::copy(&mut encoder, &mut nar).unwrap();
+
+        let dest = tempfile::tempdir().unwrap();
+        let target = dest.path().join("unpacked");
+        let decoder = nix_nar::Decoder::new(std::io::Cursor::new(nar)).unwrap();
+        decoder.unpack(&target).unwrap();
+
+        let content = std::fs::read_to_string(target.join("hello.txt")).unwrap();
+        assert_eq!(content, "hi");
+    }
+
+    #[test]
+    fn private_binds_only_cover_existing_paths() {
+        let store = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(store.path().join("aaa-a")).unwrap();
+        let present = entry("/nix/store/aaa-a");
+        let absent = entry("/nix/store/bbb-b");
+
+        let binds = private_binds_in(store.path(), &[&present, &absent]).unwrap();
+        assert_eq!(binds.len(), 1);
+        assert_eq!(binds[0].1, "/nix/store/aaa-a");
+    }
+}

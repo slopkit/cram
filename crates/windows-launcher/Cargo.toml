@@ -1,0 +1,13 @@
+[package]
+name = "cram-windows-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "cram-launcher"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
