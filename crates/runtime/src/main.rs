@@ -37,12 +37,14 @@ fn run() -> Result<()> {
                 .services
                 .as_ref()
                 .context("this app does not define a process manager")?;
+            store::ensure_mechanisms(&self_path)?;
             let mechanism = mechanism::detect();
             return exec(&services.command, &manifest, &mechanism);
         }
         _ => {}
     }
 
+    store::ensure_mechanisms(&self_path)?;
     let mechanism = mechanism::detect();
     prepare_store(&manifest, &mechanism)?;
     roots::write_root(&manifest)?;

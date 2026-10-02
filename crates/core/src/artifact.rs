@@ -17,6 +17,8 @@ pub const TRAILER_LEN: u64 = 16;
 pub const MANIFEST_MEMBER: &str = "manifest.json";
 pub const SBOM_MEMBER: &str = "sbom.cdx.json";
 pub const NOTICES_MEMBER: &str = "THIRD_PARTY_NOTICES";
+pub const BWRAP_MEMBER: &str = "mechanism/bwrap";
+pub const PROOT_MEMBER: &str = "mechanism/proot";
 
 /// Append a ZIP archive and trailer to a launcher, producing the runnable artifact.
 pub fn assemble(launcher: &[u8], zip: &[u8]) -> Vec<u8> {
@@ -67,6 +69,14 @@ pub fn read_member<R: Read + Seek>(reader: &mut R, name: &str) -> Result<Vec<u8>
     let mut buf = Vec::with_capacity(file.size() as usize);
     file.read_to_end(&mut buf)?;
     Ok(buf)
+}
+
+/// Whether an artifact stream contains a given member.
+pub fn member_exists<R: Read + Seek>(reader: &mut R, name: &str) -> Result<bool> {
+    let zip_bytes = read_zip_bytes(reader)?;
+    let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes))?;
+    let exists = archive.by_name(name).is_ok();
+    Ok(exists)
 }
 
 /// Read and parse the embedded manifest from an artifact stream.

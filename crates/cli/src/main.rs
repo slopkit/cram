@@ -74,6 +74,12 @@ struct BuildArgs {
     /// Also write third-party notices to this path (always embedded).
     #[arg(long)]
     notices: Option<PathBuf>,
+    /// Static `bwrap` binary to embed (built via `nix-build nix/mechanisms.nix -A bwrap`).
+    #[arg(long)]
+    bwrap: Option<PathBuf>,
+    /// Static `proot` binary to embed (built via `nix-build nix/mechanisms.nix -A proot`).
+    #[arg(long)]
+    proot: Option<PathBuf>,
 }
 
 fn main() {
@@ -193,6 +199,8 @@ fn build(args: BuildArgs) -> Result<()> {
         sign_with: args.sign,
         sbom_out: args.sbom,
         notices_out: args.notices,
+        bwrap: args.bwrap,
+        proot: args.proot,
     };
     let manifest = pack::build(&opts)?;
     eprintln!(

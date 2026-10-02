@@ -33,6 +33,10 @@ pub struct BuildOptions {
     pub sbom_out: Option<PathBuf>,
     /// Optional sidecar path for the generated third-party notices.
     pub notices_out: Option<PathBuf>,
+    /// Static `bwrap` binary to embed.
+    pub bwrap: Option<PathBuf>,
+    /// Static `proot` binary to embed.
+    pub proot: Option<PathBuf>,
 }
 
 pub fn build(opts: &BuildOptions) -> Result<Manifest> {
@@ -100,7 +104,21 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
         std::fs::write(path, &notices).with_context(|| format!("writing {}", path.display()))?;
     }
 
-    let zip = build_zip(&manifest, &built, &sbom, &notices)?;
+    let mut mechanisms: Vec<(String, Vec<u8>)> = Vec::new();
+    if let Some(path) = &opts.bwrap {
+        mechanisms.push((
+            artifact::BWRAP_MEMBER.to_string(),
+            std::fs::read(path).with_context(|| format!("reading bwrap {}", path.display()))?,
+        ));
+    }
+    if let Some(path) = &opts.proot {
+        mechanisms.push((
+            artifact::PROOT_MEMBER.to_string(),
+            std::fs::read(path).with_context(|| format!("reading proot {}", path.display()))?,
+        ));
+    }
+
+    let zip = build_zip(&manifest, &built, &sbom, &notices, &mechanisms)?;
     let launcher = std::fs::read(&opts.runtime)
         .with_context(|| format!("cannot read runtime launcher {}", opts.runtime.display()))?;
     let bytes = artifact::assemble(&launcher, &zip);
@@ -130,6 +148,7 @@ fn build_zip(
     built: &BuiltPayload,
     sbom: &str,
     notices: &str,
+    mechanisms: &[(String, Vec<u8>)],
 ) -> Result<Vec<u8>> {
     use zip::write::SimpleFileOptions;
     use zip::CompressionMethod;
@@ -151,6 +170,10 @@ fn build_zip(
     writer.write_all(sbom.as_bytes())?;
     writer.start_file(artifact::NOTICES_MEMBER, stored)?;
     writer.write_all(notices.as_bytes())?;
+    for (member, data) in mechanisms {
+        writer.start_file(member.as_str(), stored)?;
+        writer.write_all(data)?;
+    }
 
     let cursor = writer.finish()?;
     Ok(cursor.into_inner())

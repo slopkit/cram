@@ -26,8 +26,10 @@ SBOM + notices; GitLab CI.
 - [x] `app update` (file:// / curl, atomic self-replace)
 - [x] minisign signing + fail-closed verification (`keygen`, `--sign`, `--pubkey`)
 - [x] CycloneDX SBOM + third-party notices embedded and emitted as sidecars
-- [x] GitLab CI (fmt, clippy, test, release build)
-- [ ] Clean-store matrix test for the extraction + bind path (CI)
+- [x] Static musl launcher (`scripts/build-static-runtime.sh`) for hosts with no Nix
+- [x] Bundled static `bwrap`/`proot` embedded and extracted on first run (`nix/mechanisms.nix`)
+- [x] Clean-room test: runs in a container with no `/nix/store` (`scripts/clean-room-test.sh`)
+- [x] GitLab CI (fmt, clippy, test, gnu CLI + static musl launcher)
 - [ ] devenv adapter (milestone 5)
 - [ ] Windows/WSL launcher (milestone 6)
 
@@ -89,11 +91,41 @@ Every artifact embeds `sbom.cdx.json` (CycloneDX 1.5) and
 [link-to-original-sources policy](README.md): licenses and source are resolved
 upstream from each store path.
 
+### Static launcher and bundled mechanisms
+
+For the app to start on a host with no Nix store, the launcher must be static.
+Build it with musl:
+
+```console
+$ scripts/build-static-runtime.sh
+# -> target/x86_64-unknown-linux-musl/release/cram-runtime  (statically linked)
+```
+
+The artifact also embeds static `bwrap` and `proot` so it works where neither is
+installed. Build them with `nix-build nix/mechanisms.nix -A bwrap|proot`, then:
+
+```console
+$ cram build --flake nixpkgs#hello --bin bin/hello --name hello --version 1.0.0 \
+    --runtime target/x86_64-unknown-linux-musl/release/cram-runtime \
+    --bwrap /tmp/result-bwrap/bin/bwrap --proot /tmp/result-proot/bin/proot \
+    -o hello
+```
+
+On first run the launcher extracts these to `$XDG_DATA_HOME/cram/bin` and
+prefers an existing system binary, then the bundled one. The mechanism ladder is
+`bwrap` (unprivileged user namespaces) then `proot` (pure userspace).
+
+### Clean-room test
+
+`scripts/clean-room-test.sh` packs `hello` with the static launcher and bundled
+mechanisms, then runs it in an Alpine container that has **no `/nix/store`** and
+no bwrap/proot, asserting the private store extraction + proot bind path works.
+
 ### CI
 
-`.gitlab-ci.yml` runs `cargo fmt`, `clippy -D warnings`, `test`, and a release
-build on `rust:latest`, with the toolchain pinned in `rust-toolchain.toml` and
-dependencies pinned in `Cargo.lock`.
+`.gitlab-ci.yml` runs `cargo fmt`, `clippy -D warnings`, `test`, a release
+build, and the static musl launcher build on `rust:latest`; the toolchain is
+pinned in `rust-toolchain.toml` and dependencies in `Cargo.lock`.
 
 ### GC
 

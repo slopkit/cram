@@ -73,11 +73,21 @@ fn probe(program: &Path, args: &[&str]) -> bool {
 }
 
 fn find_bwrap() -> Option<PathBuf> {
-    from_env("CRAM_BWRAP").or_else(|| which("bwrap"))
+    from_env("CRAM_BWRAP")
+        .or_else(|| which("bwrap"))
+        .or_else(|| bundled("bwrap"))
 }
 
 fn find_proot() -> Option<PathBuf> {
-    from_env("CRAM_PROOT").or_else(|| which("proot"))
+    from_env("CRAM_PROOT")
+        .or_else(|| which("proot"))
+        .or_else(|| bundled("proot"))
+}
+
+/// A helper binary extracted from the artifact into the data dir.
+fn bundled(name: &str) -> Option<PathBuf> {
+    let path = crate::store::bin_dir().ok()?.join(name);
+    path.exists().then_some(path)
 }
 
 fn from_env(key: &str) -> Option<PathBuf> {

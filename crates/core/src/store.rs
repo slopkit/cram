@@ -5,8 +5,10 @@
 //! The store is written as a real Nix store (schema v10 DB) so paths can be
 //! shared between apps and, where a system Nix exists, inspected with Nix.
 
+use crate::artifact;
 use crate::manifest::{Manifest, PayloadEntry};
 use anyhow::{Context, Result};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 /// `$CRAM_DATA_HOME`, then `$XDG_DATA_HOME`, then `$HOME/.local/share`.
@@ -43,6 +45,43 @@ pub fn state_dir() -> Result<PathBuf> {
 /// SQLite database path for the private store.
 pub fn db_path() -> Result<PathBuf> {
     Ok(state_dir()?.join("db/db.sqlite"))
+}
+
+/// Directory holding extracted helper binaries (bundled bwrap/proot).
+pub fn bin_dir() -> Result<PathBuf> {
+    Ok(root()?.join("bin"))
+}
+
+/// Extract any bundled mechanism binaries (bwrap/proot) next to the store so
+/// they are available on hosts that have neither installed.
+pub fn ensure_mechanisms(self_path: &Path) -> Result<()> {
+    let dir = bin_dir()?;
+    for (member, name) in [
+        (artifact::BWRAP_MEMBER, "bwrap"),
+        (artifact::PROOT_MEMBER, "proot"),
+    ] {
+        let target = dir.join(name);
+        if target.exists() {
+            continue;
+        }
+        let mut file = File::open(self_path)?;
+        if !artifact::member_exists(&mut file, member)? {
+            continue;
+        }
+        let bytes = artifact::read_member(&mut File::open(self_path)?, member)?;
+        std::fs::create_dir_all(&dir)
+            .with_context(|| format!("creating bin dir {}", dir.display()))?;
+        std::fs::write(&target, &bytes)
+            .with_context(|| format!("writing bundled {}", target.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&target)?.permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&target, perms)?;
+        }
+    }
+    Ok(())
 }
 
 /// Payload entries that are neither in the system store nor already extracted.

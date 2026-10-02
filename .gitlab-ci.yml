@@ -23,10 +23,14 @@ check:
 
 build:
   stage: build
+  before_script:
+    - apt-get update && apt-get install -y musl-tools file
+    - rustup target add x86_64-unknown-linux-musl
   script:
     - cargo build --release --locked
+    - scripts/build-static-runtime.sh
   artifacts:
     expire_in: 1 week
     paths:
       - target/release/cram
-      - target/release/cram-runtime
+      - target/x86_64-unknown-linux-musl/release/cram-runtime
