@@ -1,0 +1,32 @@
+stages:
+  - check
+  - build
+
+default:
+  image: rust:latest
+  cache:
+    key:
+      files:
+        - Cargo.lock
+    paths:
+      - target/
+
+variables:
+  CARGO_TERM_COLOR: always
+
+check:
+  stage: check
+  script:
+    - cargo fmt --all -- --check
+    - cargo clippy --all-targets --locked -- -D warnings
+    - cargo test --locked
+
+build:
+  stage: build
+  script:
+    - cargo build --release --locked
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - target/release/cram
+      - target/release/cram-runtime

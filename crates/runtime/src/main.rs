@@ -30,6 +30,8 @@ fn run() -> Result<()> {
         }
         Some("update") => return update::run(&self_path, &manifest),
         Some("gc") => return run_gc(&manifest, &extra[1..]),
+        Some("notices") => return print_member(&self_path, artifact::NOTICES_MEMBER),
+        Some("sbom") => return print_member(&self_path, artifact::SBOM_MEMBER),
         Some("services") => {
             let services = manifest
                 .services
@@ -49,6 +51,14 @@ fn run() -> Result<()> {
     let mut argv = vec![manifest.binary.path.clone()];
     argv.extend(extra);
     exec(&argv, &manifest, &mechanism)
+}
+
+/// Print an embedded ZIP member (notices, SBOM) to stdout.
+fn print_member(self_path: &Path, member: &str) -> Result<()> {
+    let mut file = File::open(self_path)?;
+    let bytes = artifact::read_member(&mut file, member)?;
+    print!("{}", String::from_utf8_lossy(&bytes));
+    Ok(())
 }
 
 /// Extract missing paths into the private store so they can be bound in.
@@ -121,9 +131,7 @@ fn spawn_background_gc(self_path: &Path, manifest: &Manifest) {
     if manifest.gc.max_age_days == 0 {
         return;
     }
-    if std::env::var_os("CRAM_BACKGROUND").is_some()
-        || std::env::var_os("CRAM_GC_OFF").is_some()
-    {
+    if std::env::var_os("CRAM_BACKGROUND").is_some() || std::env::var_os("CRAM_GC_OFF").is_some() {
         return;
     }
     let Ok(root) = store::root() else { return };

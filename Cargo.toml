@@ -26,6 +26,7 @@ zstd = "0.13"
 nix-nar = "0.5"
 rusqlite = { version = "0.32", features = ["bundled"] }
 base64 = "0.22"
+minisign = "0.10"
 
 [profile.release]
 lto = true

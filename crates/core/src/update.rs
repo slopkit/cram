@@ -17,10 +17,6 @@ pub fn run(self_path: &Path, manifest: &Manifest) -> Result<()> {
         .as_ref()
         .context("this app does not define an update source")?;
 
-    if spec.public_key.is_some() {
-        bail!("signed updates are not implemented yet (milestone 4); refusing to update");
-    }
-
     let bytes = fetch(&spec.url)?;
 
     let mut cursor = Cursor::new(&bytes);
@@ -34,6 +30,27 @@ pub fn run(self_path: &Path, manifest: &Manifest) -> Result<()> {
         );
     }
 
+    // Integrity: the fingerprint must cover the payload that actually shipped.
+    let recomputed = crate::manifest::fingerprint(
+        &new_manifest.name,
+        &new_manifest.version,
+        &new_manifest.payload,
+    );
+    if recomputed != new_manifest.fingerprint {
+        bail!("update fingerprint does not match its payload (corrupt or tampered)");
+    }
+
+    // Every embedded NAR must match its declared hash.
+    let zip_bytes = artifact::read_zip_bytes(&mut Cursor::new(&bytes))?;
+    let entries: Vec<&crate::manifest::PayloadEntry> = new_manifest.payload.iter().collect();
+    crate::store::verify_payload(&zip_bytes, &entries)
+        .context("update payload failed integrity checks")?;
+
+    // Authenticity: if the app pins a trusted key, a valid signature is required.
+    if let Some(public_key) = &spec.public_key {
+        verify_update_signature(public_key, &recomputed, &new_manifest)?;
+    }
+
     replace(self_path, &bytes)?;
     if std::env::var_os("CRAM_QUIET").is_none() {
         eprintln!(
@@ -42,6 +59,23 @@ pub fn run(self_path: &Path, manifest: &Manifest) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn verify_update_signature(public_key: &str, fingerprint: &str, artifact: &Manifest) -> Result<()> {
+    if artifact.signatures.is_empty() {
+        bail!("update is unsigned but this app requires a signed artifact");
+    }
+    let mut last_error = None;
+    for signature in &artifact.signatures {
+        match crate::sign::verify_fingerprint(&[public_key.to_string()], fingerprint, signature) {
+            Ok(()) => return Ok(()),
+            Err(err) => last_error = Some(err.to_string()),
+        }
+    }
+    bail!(
+        "update signature did not verify against the pinned public key: {}",
+        last_error.unwrap_or_default()
+    )
 }
 
 fn fetch(url: &str) -> Result<Vec<u8>> {
@@ -97,6 +131,8 @@ mod tests {
     use std::io::Write;
 
     fn manifest_with_update(url: &str) -> Manifest {
+        let payload: Vec<crate::manifest::PayloadEntry> = Vec::new();
+        let fingerprint = crate::manifest::fingerprint("demo", "1.0.0", &payload);
         Manifest {
             schema_version: SCHEMA_VERSION,
             name: "demo".into(),
@@ -104,7 +140,7 @@ mod tests {
             store: StoreSpec {
                 universe: "standard".into(),
             },
-            payload: Vec::new(),
+            payload,
             binary: BinarySpec {
                 path: "/nix/store/x/bin/x".into(),
                 argv: Vec::new(),
@@ -116,13 +152,15 @@ mod tests {
                 arch: "x86_64".into(),
                 glibc_min: "2.17".into(),
             },
-            fingerprint: "fp".into(),
+            fingerprint,
             gc: GcPolicy { max_age_days: 30 },
             licenses: Vec::new(),
             update: Some(UpdateSpec {
                 url: url.into(),
                 public_key: None,
             }),
+            signatures: Vec::new(),
+            signers: Vec::new(),
         }
     }
 
@@ -169,5 +207,78 @@ mod tests {
         let mut manifest = manifest_with_update("file:///nonexistent");
         manifest.update.as_mut().unwrap().public_key = Some("RWxxx".into());
         assert!(run(&self_path, &manifest).is_err());
+    }
+
+    fn write_key(dir: &Path) -> (std::path::PathBuf, String) {
+        let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let sk_path = dir.join("key.sec");
+        std::fs::write(&sk_path, kp.sk.to_box(Some("test")).unwrap().into_string()).unwrap();
+        (sk_path, kp.pk.to_base64())
+    }
+
+    /// Build a signed artifact plus the key that signed it.
+    fn signed_artifact(dir: &Path, sign_override: Option<&str>) -> (Vec<u8>, String) {
+        let (sk_path, pk) = write_key(dir);
+        let mut manifest = manifest_with_update("");
+        manifest.fingerprint =
+            crate::manifest::fingerprint(&manifest.name, &manifest.version, &manifest.payload);
+        let to_sign = sign_override.unwrap_or(&manifest.fingerprint).to_string();
+        let signature = crate::sign::sign_fingerprint(&sk_path, &to_sign).unwrap();
+        manifest.signatures.push(signature);
+        manifest.signers.push(pk.clone());
+        (artifact_bytes(&manifest), pk)
+    }
+
+    #[test]
+    fn accepts_valid_signed_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_path = dir.path().join("demo");
+        std::fs::write(&self_path, b"old binary").unwrap();
+
+        let (bytes, pk) = signed_artifact(dir.path(), None);
+        let src = dir.path().join("demo-new");
+        std::fs::write(&src, &bytes).unwrap();
+
+        let mut installed = manifest_with_update(&format!("file://{}", src.display()));
+        installed.update.as_mut().unwrap().public_key = Some(pk);
+        run(&self_path, &installed).unwrap();
+        assert_eq!(std::fs::read(&self_path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn rejects_bad_signature() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_path = dir.path().join("demo");
+        std::fs::write(&self_path, b"old binary").unwrap();
+
+        let (bytes, pk) = signed_artifact(dir.path(), Some("sha256:something-else"));
+        let src = dir.path().join("demo-new");
+        std::fs::write(&src, &bytes).unwrap();
+
+        let mut installed = manifest_with_update(&format!("file://{}", src.display()));
+        installed.update.as_mut().unwrap().public_key = Some(pk);
+        assert!(run(&self_path, &installed).is_err());
+    }
+
+    #[test]
+    fn rejects_fingerprint_mismatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_path = dir.path().join("demo");
+        std::fs::write(&self_path, b"old binary").unwrap();
+
+        // Sign a fingerprint that does not match the (empty) payload.
+        let mut manifest = manifest_with_update("");
+        manifest.fingerprint = "sha256:not-the-payload".into();
+        let (sk_path, pk) = write_key(dir.path());
+        manifest
+            .signatures
+            .push(crate::sign::sign_fingerprint(&sk_path, &manifest.fingerprint).unwrap());
+        let bytes = artifact_bytes(&manifest);
+        let src = dir.path().join("demo-new");
+        std::fs::write(&src, &bytes).unwrap();
+
+        let mut installed = manifest_with_update(&format!("file://{}", src.display()));
+        installed.update.as_mut().unwrap().public_key = Some(pk);
+        assert!(run(&self_path, &installed).is_err());
     }
 }

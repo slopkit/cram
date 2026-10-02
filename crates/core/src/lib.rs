@@ -9,6 +9,8 @@ pub mod nix;
 pub mod pack;
 pub mod payload;
 pub mod roots;
+pub mod sbom;
+pub mod sign;
 pub mod store;
 pub mod update;
 

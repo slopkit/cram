@@ -16,6 +16,7 @@ zip = "2"
 nix-nar.workspace = true
 rusqlite.workspace = true
 base64.workspace = true
+minisign.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

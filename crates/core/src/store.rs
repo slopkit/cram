@@ -69,6 +69,18 @@ fn path_basename(path: &str) -> Option<&str> {
     path.rsplit('/').next().filter(|s| !s.is_empty())
 }
 
+/// Check a decompressed NAR against a `sha256-<base64>` SRI hash.
+fn nar_hash_matches(nar: &[u8], expected_sri: &str) -> bool {
+    use base64::Engine as _;
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(nar);
+    let actual = format!(
+        "sha256-{}",
+        base64::engine::general_purpose::STANDARD.encode(digest)
+    );
+    actual == expected_sri
+}
+
 /// Extract the given entries from the artifact ZIP into the private store and
 /// register them in the store DB. Returns the number of paths newly extracted.
 pub fn extract(zip_bytes: &[u8], entries: &[&PayloadEntry]) -> Result<usize> {
@@ -100,6 +112,12 @@ pub fn extract(zip_bytes: &[u8], entries: &[&PayloadEntry]) -> Result<usize> {
         std::io::Read::read_to_end(&mut member, &mut compressed)?;
         let nar = zstd::decode_all(&compressed[..])
             .with_context(|| format!("decompressing {}", entry.member))?;
+        if !nar_hash_matches(&nar, &entry.nar_hash) {
+            anyhow::bail!(
+                "payload hash mismatch for {}: the embedded NAR does not match its manifest hash",
+                entry.path
+            );
+        }
         let decoder = nix_nar::Decoder::new(std::io::Cursor::new(nar))?;
         decoder.unpack(&target).with_context(|| {
             format!("unpacking NAR for {} into {}", entry.path, target.display())
@@ -110,6 +128,28 @@ pub fn extract(zip_bytes: &[u8], entries: &[&PayloadEntry]) -> Result<usize> {
     crate::db::register_paths(&db_path()?, entries)
         .context("registering extracted paths in the store DB")?;
     Ok(extracted.len())
+}
+
+/// Verify every embedded NAR against its manifest hash without extracting.
+pub fn verify_payload(zip_bytes: &[u8], entries: &[&PayloadEntry]) -> Result<()> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes.to_vec()))
+        .context("embedded payload is not a valid ZIP")?;
+    for entry in entries {
+        let mut member = archive
+            .by_name(&entry.member)
+            .with_context(|| format!("payload member `{}` is missing", entry.member))?;
+        let mut compressed = Vec::with_capacity(entry.nar_size as usize);
+        std::io::Read::read_to_end(&mut member, &mut compressed)?;
+        let nar = zstd::decode_all(&compressed[..])
+            .with_context(|| format!("decompressing {}", entry.member))?;
+        if !nar_hash_matches(&nar, &entry.nar_hash) {
+            anyhow::bail!("payload hash mismatch for {}", entry.path);
+        }
+    }
+    Ok(())
 }
 
 /// Paths (as they should appear at the logical `/nix/store`) that live in the

@@ -9,11 +9,7 @@ use cram_core::{
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(
-    name = "cram",
-    version,
-    about = "Build single-file Nix app artifacts"
-)]
+#[command(name = "cram", version, about = "Build single-file Nix app artifacts")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -22,11 +18,23 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Build a self-extracting artifact from a flake.
-    Build(BuildArgs),
+    Build(Box<BuildArgs>),
     /// Print the embedded manifest of an artifact.
     Inspect { artifact: PathBuf },
-    /// Validate the container of an artifact.
-    Verify { artifact: PathBuf },
+    /// Validate the container of an artifact and, optionally, its signature.
+    Verify {
+        artifact: PathBuf,
+        /// Trusted minisign public key(s) to verify signatures against.
+        #[arg(long = "pubkey")]
+        pubkeys: Vec<String>,
+    },
+    /// Generate an unencrypted minisign key pair for release signing.
+    Keygen {
+        #[arg(long, default_value = "cram.sec")]
+        secret: PathBuf,
+        #[arg(long, default_value = "cram.pub")]
+        public: PathBuf,
+    },
 }
 
 #[derive(Args)]
@@ -56,6 +64,16 @@ struct BuildArgs {
     /// URL (file:// or http(s)://) a newer artifact can be fetched from on `update`.
     #[arg(long)]
     update_url: Option<String>,
+    /// minisign secret key file; signs the artifact fingerprint (and pins the
+    /// matching public key for `update` verification).
+    #[arg(long)]
+    sign: Option<PathBuf>,
+    /// Also write the CycloneDX SBOM to this path (it is always embedded).
+    #[arg(long)]
+    sbom: Option<PathBuf>,
+    /// Also write third-party notices to this path (always embedded).
+    #[arg(long)]
+    notices: Option<PathBuf>,
 }
 
 fn main() {
@@ -67,27 +85,93 @@ fn main() {
 
 fn run() -> Result<()> {
     match Cli::parse().command {
-        Command::Build(args) => build(args),
+        Command::Build(args) => build(*args),
         Command::Inspect { artifact: path } => {
             let manifest = artifact::read_manifest_from_path(&path)?;
             println!("{}", serde_json::to_string_pretty(&manifest)?);
             Ok(())
         }
-        Command::Verify { artifact: path } => {
-            let manifest = artifact::read_manifest_from_path(&path)?;
-            if manifest.schema_version != cram_core::manifest::SCHEMA_VERSION {
-                bail!("unsupported schema version {}", manifest.schema_version);
-            }
+        Command::Verify {
+            artifact: path,
+            pubkeys,
+        } => verify(&path, &pubkeys),
+        Command::Keygen { secret, public } => {
+            cram_core::sign::generate_keypair(&secret, &public)?;
             eprintln!(
-                "ok: {} {} ({} store paths, fingerprint {})",
-                manifest.name,
-                manifest.version,
-                manifest.payload.len(),
-                manifest.fingerprint
+                "wrote secret key {} and public key {}",
+                secret.display(),
+                public.display()
             );
             Ok(())
         }
     }
+}
+
+fn verify(path: &std::path::Path, pubkeys: &[String]) -> Result<()> {
+    let manifest = artifact::read_manifest_from_path(path)?;
+    if manifest.schema_version != cram_core::manifest::SCHEMA_VERSION {
+        bail!("unsupported schema version {}", manifest.schema_version);
+    }
+
+    let recomputed =
+        cram_core::manifest::fingerprint(&manifest.name, &manifest.version, &manifest.payload);
+    if recomputed != manifest.fingerprint {
+        bail!("fingerprint mismatch: artifact payload does not match its fingerprint");
+    }
+
+    let mut file = std::fs::File::open(path)?;
+    let zip_bytes = artifact::read_zip_bytes(&mut file)?;
+    let entries: Vec<&cram_core::manifest::PayloadEntry> = manifest.payload.iter().collect();
+    cram_core::store::verify_payload(&zip_bytes, &entries)
+        .map_err(|err| anyhow::anyhow!("payload integrity check failed: {err}"))?;
+
+    if pubkeys.is_empty() {
+        if manifest.signatures.is_empty() {
+            eprintln!("unsigned (fingerprint {})", manifest.fingerprint);
+        } else {
+            eprintln!(
+                "signed by {} key(s), but no --pubkey given to verify",
+                manifest.signers.len().max(1)
+            );
+        }
+    } else {
+        if manifest.signatures.is_empty() {
+            bail!("artifact is unsigned but --pubkey was given");
+        }
+        let mut verified = false;
+        let mut last: Option<String> = None;
+        'outer: for signature in &manifest.signatures {
+            for key in pubkeys {
+                match cram_core::sign::verify_fingerprint(
+                    std::slice::from_ref(key),
+                    &recomputed,
+                    signature,
+                ) {
+                    Ok(()) => {
+                        verified = true;
+                        break 'outer;
+                    }
+                    Err(err) => last = Some(err.to_string()),
+                }
+            }
+        }
+        if !verified {
+            bail!(
+                "signature verification failed: {}",
+                last.unwrap_or_default()
+            );
+        }
+        eprintln!("signature ok");
+    }
+
+    eprintln!(
+        "ok: {} {} ({} store paths, fingerprint {})",
+        manifest.name,
+        manifest.version,
+        manifest.payload.len(),
+        manifest.fingerprint
+    );
+    Ok(())
 }
 
 fn build(args: BuildArgs) -> Result<()> {
@@ -106,6 +190,9 @@ fn build(args: BuildArgs) -> Result<()> {
         process_manager: args.process_manager,
         licenses: Vec::new(),
         update_url: args.update_url,
+        sign_with: args.sign,
+        sbom_out: args.sbom,
+        notices_out: args.notices,
     };
     let manifest = pack::build(&opts)?;
     eprintln!(

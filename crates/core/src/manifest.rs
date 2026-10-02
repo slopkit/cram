@@ -27,6 +27,29 @@ pub struct Manifest {
     pub licenses: Vec<LicenseNotice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<UpdateSpec>,
+    /// minisign signatures over `fingerprint`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signatures: Vec<String>,
+    /// Base64 minisign public keys that produced `signatures` (informational;
+    /// a verifier must supply its own trusted key).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signers: Vec<String>,
+}
+
+/// sha256 over name, version and the sorted payload NAR hashes.
+pub fn fingerprint(name: &str, version: &str, entries: &[PayloadEntry]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(name.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(version.as_bytes());
+    let mut refs: Vec<&str> = entries.iter().map(|e| e.nar_hash.as_str()).collect();
+    refs.sort_unstable();
+    for r in refs {
+        hasher.update(b"\0");
+        hasher.update(r.as_bytes());
+    }
+    format!("sha256:{}", hex::encode(hasher.finalize()))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

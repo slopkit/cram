@@ -15,6 +15,8 @@ use std::path::Path;
 pub const TRAILER_MAGIC: &[u8; 8] = b"CRAM0001";
 pub const TRAILER_LEN: u64 = 16;
 pub const MANIFEST_MEMBER: &str = "manifest.json";
+pub const SBOM_MEMBER: &str = "sbom.cdx.json";
+pub const NOTICES_MEMBER: &str = "THIRD_PARTY_NOTICES";
 
 /// Append a ZIP archive and trailer to a launcher, producing the runnable artifact.
 pub fn assemble(launcher: &[u8], zip: &[u8]) -> Vec<u8> {
@@ -134,6 +136,8 @@ mod tests {
             gc: GcPolicy { max_age_days: 30 },
             licenses: Vec::new(),
             update: None,
+            signatures: Vec::new(),
+            signers: Vec::new(),
         }
     }
 

@@ -2,13 +2,13 @@
 
 use crate::artifact;
 use crate::manifest::{
-    BinarySpec, Compat, GcPolicy, LicenseNotice, Manifest, ServicesSpec, StoreSpec, UpdateSpec,
-    SCHEMA_VERSION, STANDARD_UNIVERSE,
+    fingerprint, BinarySpec, Compat, GcPolicy, LicenseNotice, Manifest, ServicesSpec, StoreSpec,
+    UpdateSpec, SCHEMA_VERSION, STANDARD_UNIVERSE,
 };
 use crate::nix;
 use crate::payload::{self, BuiltPayload};
+use crate::sign;
 use anyhow::{bail, Context, Result};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
@@ -27,6 +27,12 @@ pub struct BuildOptions {
     pub process_manager: Option<Vec<String>>,
     pub licenses: Vec<LicenseNotice>,
     pub update_url: Option<String>,
+    /// minisign secret key used to sign the fingerprint.
+    pub sign_with: Option<PathBuf>,
+    /// Optional sidecar path for the generated CycloneDX SBOM.
+    pub sbom_out: Option<PathBuf>,
+    /// Optional sidecar path for the generated third-party notices.
+    pub notices_out: Option<PathBuf>,
 }
 
 pub fn build(opts: &BuildOptions) -> Result<Manifest> {
@@ -40,7 +46,7 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
     let built = payload::build(&closure)?;
     let fingerprint = fingerprint(&opts.name, &opts.version, &built.entries);
 
-    let manifest = Manifest {
+    let mut manifest = Manifest {
         schema_version: SCHEMA_VERSION,
         name: opts.name.clone(),
         version: opts.version.clone(),
@@ -71,9 +77,30 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
             url,
             public_key: None,
         }),
+        signatures: Vec::new(),
+        signers: Vec::new(),
     };
 
-    let zip = build_zip(&manifest, &built)?;
+    if let Some(secret_key) = &opts.sign_with {
+        let signature = sign::sign_fingerprint(secret_key, &manifest.fingerprint)?;
+        let public_key = sign::public_key_of(secret_key)?;
+        manifest.signatures.push(signature);
+        manifest.signers.push(public_key.clone());
+        if let Some(update) = manifest.update.as_mut() {
+            update.public_key = Some(public_key);
+        }
+    }
+
+    let sbom = crate::sbom::build_sbom(&manifest)?;
+    let notices = crate::sbom::build_notices(&manifest)?;
+    if let Some(path) = &opts.sbom_out {
+        std::fs::write(path, &sbom).with_context(|| format!("writing {}", path.display()))?;
+    }
+    if let Some(path) = &opts.notices_out {
+        std::fs::write(path, &notices).with_context(|| format!("writing {}", path.display()))?;
+    }
+
+    let zip = build_zip(&manifest, &built, &sbom, &notices)?;
     let launcher = std::fs::read(&opts.runtime)
         .with_context(|| format!("cannot read runtime launcher {}", opts.runtime.display()))?;
     let bytes = artifact::assemble(&launcher, &zip);
@@ -98,21 +125,12 @@ fn resolve_binary(top: &str, bin: &str) -> Result<String> {
     Ok(joined)
 }
 
-fn fingerprint(name: &str, version: &str, entries: &[crate::manifest::PayloadEntry]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(name.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(version.as_bytes());
-    let mut refs: Vec<&str> = entries.iter().map(|e| e.nar_hash.as_str()).collect();
-    refs.sort_unstable();
-    for r in refs {
-        hasher.update(b"\0");
-        hasher.update(r.as_bytes());
-    }
-    format!("sha256:{}", hex::encode(hasher.finalize()))
-}
-
-fn build_zip(manifest: &Manifest, built: &BuiltPayload) -> Result<Vec<u8>> {
+fn build_zip(
+    manifest: &Manifest,
+    built: &BuiltPayload,
+    sbom: &str,
+    notices: &str,
+) -> Result<Vec<u8>> {
     use zip::write::SimpleFileOptions;
     use zip::CompressionMethod;
 
@@ -128,6 +146,11 @@ fn build_zip(manifest: &Manifest, built: &BuiltPayload) -> Result<Vec<u8>> {
         writer.start_file(member.as_str(), stored)?;
         writer.write_all(data)?;
     }
+
+    writer.start_file(artifact::SBOM_MEMBER, stored)?;
+    writer.write_all(sbom.as_bytes())?;
+    writer.start_file(artifact::NOTICES_MEMBER, stored)?;
+    writer.write_all(notices.as_bytes())?;
 
     let cursor = writer.finish()?;
     Ok(cursor.into_inner())
