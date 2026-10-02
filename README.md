@@ -30,7 +30,7 @@ SBOM + notices; GitLab CI.
 - [x] Bundled static `bwrap`/`proot` embedded and extracted on first run (`nix/mechanisms.nix`)
 - [x] Clean-room test: runs in a container with no `/nix/store` (`scripts/clean-room-test.sh`)
 - [x] GitLab CI (fmt, clippy, test, gnu CLI + static musl launcher)
-- [ ] devenv adapter (milestone 5)
+- [x] devenv adapter (`cram build --devenv <dir>` resolves the profile)
 - [ ] Windows/WSL launcher (milestone 6)
 
 Environment overrides: `CRAM_DATA_HOME`, `CRAM_MECHANISM`,
@@ -67,6 +67,19 @@ than its max age.
 `--runtime` selects the launcher ELF the payload is appended to. By default the
 tool looks for `cram-runtime` next to the CLI, or
 `$CRAM_RUNTIME`.
+
+### devenv
+
+Pack a devenv project's environment instead of a flake. The adapter runs
+`devenv info` to find `DEVENV_PROFILE`, realizes it with `devenv shell` if
+needed, and hands the profile to the normal packer:
+
+```console
+$ cram build --devenv ./my-project --bin bin/mytool \
+    --name mytool --version 1.0.0 -o mytool
+```
+
+`--flake` and `--devenv` are mutually exclusive.
 
 ### Signing
 

@@ -249,6 +249,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cram-core",
+ "tempfile",
 ]
 
 [[package]]
@@ -257,6 +258,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "cram-adapter-devenv",
  "cram-core",
  "serde_json",
 ]

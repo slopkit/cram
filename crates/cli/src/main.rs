@@ -40,8 +40,11 @@ enum Command {
 #[derive(Args)]
 struct BuildArgs {
     /// Flake installable whose default output is the app closure.
-    #[arg(long)]
-    flake: String,
+    #[arg(long, conflicts_with = "devenv")]
+    flake: Option<String>,
+    /// Pack a devenv project's environment instead of a flake.
+    #[arg(long, value_name = "DIR", conflicts_with = "flake")]
+    devenv: Option<PathBuf>,
     /// Main executable, absolute or relative to the flake output (e.g. bin/hello).
     #[arg(long)]
     bin: String,
@@ -185,8 +188,18 @@ fn build(args: BuildArgs) -> Result<()> {
         Some(path) => path,
         None => default_runtime()?,
     };
+    let flake = match (&args.flake, &args.devenv) {
+        (Some(flake), None) => flake.clone(),
+        (None, Some(dir)) => {
+            let env = cram_adapter_devenv::resolve(dir)
+                .with_context(|| format!("resolving devenv project {}", dir.display()))?;
+            eprintln!("cram: devenv profile {}", env.profile);
+            env.profile
+        }
+        _ => bail!("provide exactly one of --flake or --devenv"),
+    };
     let opts = BuildOptions {
-        flake: args.flake,
+        flake,
         bin: args.bin,
         name: args.name,
         version: args.version,
