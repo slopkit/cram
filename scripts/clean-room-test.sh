@@ -9,7 +9,7 @@ RUNNER=${RUNNER:-docker}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
-scripts/build-static-runtime.sh
+scripts/build-static.sh
 cargo build --release --locked
 
 nix-build nix/mechanisms.nix -A bwrap -o /tmp/cram-bwrap

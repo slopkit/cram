@@ -26,7 +26,7 @@ SBOM + notices; GitLab CI.
 - [x] `app update` (file:// / curl, atomic self-replace)
 - [x] minisign signing + fail-closed verification (`keygen`, `--sign`, `--pubkey`)
 - [x] CycloneDX SBOM + third-party notices embedded and emitted as sidecars
-- [x] Static musl launcher (`scripts/build-static-runtime.sh`) for hosts with no Nix
+- [x] Static musl `cram` CLI + launcher (`scripts/build-static.sh`) for hosts with no Nix
 - [x] Bundled static `bwrap`/`proot` embedded and extracted on first run (`nix/mechanisms.nix`)
 - [x] Clean-room test: runs in a container with no `/nix/store` (`scripts/clean-room-test.sh`)
 - [x] GitLab CI (fmt, clippy, test, gnu CLI + static musl launcher)
@@ -104,15 +104,19 @@ Every artifact embeds `sbom.cdx.json` (CycloneDX 1.5) and
 [link-to-original-sources policy](README.md): licenses and source are resolved
 upstream from each store path.
 
-### Static launcher and bundled mechanisms
+### Static binaries and bundled mechanisms
 
 For the app to start on a host with no Nix store, the launcher must be static.
-Build it with musl:
+`scripts/build-static.sh` builds static musl `cram` (the CLI) and
+`cram-runtime` (the launcher), both runnable on any Linux:
 
 ```console
-$ scripts/build-static-runtime.sh
-# -> target/x86_64-unknown-linux-musl/release/cram-runtime  (statically linked)
+$ scripts/build-static.sh
+# -> target/x86_64-unknown-linux-musl/release/{cram,cram-runtime}  (statically linked)
 ```
+
+CI publishes these plus `cram-linux-x86_64.tar.gz` and `SHA256SUMS` as job
+artifacts.
 
 The artifact also embeds static `bwrap` and `proot` so it works where neither is
 installed. Build them with `nix-build nix/mechanisms.nix -A bwrap|proot`, then:

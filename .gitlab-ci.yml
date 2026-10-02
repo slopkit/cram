@@ -25,12 +25,14 @@ build:
   stage: build
   before_script:
     - apt-get update && apt-get install -y musl-tools file
-    - rustup target add x86_64-unknown-linux-musl
   script:
-    - cargo build --release --locked
-    - scripts/build-static-runtime.sh
+    - scripts/build-static.sh
+    - mkdir -p dist
+    - cp target/x86_64-unknown-linux-musl/release/cram target/x86_64-unknown-linux-musl/release/cram-runtime dist/
+    - sha256sum dist/cram dist/cram-runtime > dist/SHA256SUMS
+    - tar -C dist -czf dist/cram-linux-x86_64.tar.gz cram cram-runtime
   artifacts:
-    expire_in: 1 week
+    name: "cram-$CI_COMMIT_SHORT_SHA"
+    expire_in: 1 month
     paths:
-      - target/release/cram
-      - target/x86_64-unknown-linux-musl/release/cram-runtime
+      - dist/
