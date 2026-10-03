@@ -49,8 +49,21 @@ struct BuildArgs {
     /// Pack a devenv project's environment instead of a flake.
     #[arg(long, value_name = "DIR", conflicts_with = "flake")]
     devenv: Option<PathBuf>,
-    /// Build every app (or one with --app) from a cram.toml manifest.
-    #[arg(long, value_name = "FILE", conflicts_with = "flake")]
+    /// Build every app (or one with --app) from a cram.toml manifest. App
+    /// identity, source, update, and signing come from the manifest.
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = [
+            "flake",
+            "devenv",
+            "sign",
+            "update_url",
+            "bin",
+            "name",
+            "version",
+        ]
+    )]
     config: Option<PathBuf>,
     /// With --config, build only this app.
     #[arg(long, requires = "config")]
@@ -60,8 +73,9 @@ struct BuildArgs {
     bin: Option<String>,
     #[arg(long, required_unless_present = "config")]
     name: Option<String>,
-    #[arg(long, default_value = "0.1.0")]
-    version: String,
+    /// Defaults to `0.1.0` for a single `--flake`/`--devenv` build.
+    #[arg(long)]
+    version: Option<String>,
     #[arg(short, long)]
     output: PathBuf,
     /// Launcher ELF to append the payload to. Defaults to `cram-runtime`
@@ -196,7 +210,7 @@ fn verify(path: &std::path::Path, pubkeys: &[String]) -> Result<()> {
 fn build(args: BuildArgs) -> Result<()> {
     match &args.config {
         Some(path) => build_from_config(&args, path),
-        None => build_one(&args, None, args.sign.clone()),
+        None => build_one(&args, None, args.sign.clone(), None),
     }
 }
 
@@ -205,12 +219,21 @@ fn build(args: BuildArgs) -> Result<()> {
 /// `<output-dir>/<app-name>`.
 fn build_from_config(args: &BuildArgs, path: &Path) -> Result<()> {
     let cfg = config::load(path)?;
+    let base_dir = manifest_base_dir(path);
     let selected: Vec<&config::App> = match &args.app {
         Some(name) => cfg.apps.iter().filter(|a| &a.name == name).collect(),
         None => cfg.apps.iter().collect(),
     };
     if selected.is_empty() {
-        bail!("no app matched");
+        match &args.app {
+            Some(name) => bail!("no app named `{name}` in {}", path.display()),
+            None => bail!("{}: no [[app]] entries", path.display()),
+        }
+    }
+    if args.app.is_none() && (args.sbom.is_some() || args.notices.is_some()) {
+        bail!(
+            "building all apps cannot share a single --sbom/--notices sidecar; pass --app <name>"
+        );
     }
     let sign = cfg
         .project
@@ -223,9 +246,17 @@ fn build_from_config(args: &BuildArgs, path: &Path) -> Result<()> {
             .with_context(|| format!("creating output directory {}", args.output.display()))?;
     }
     for app in selected {
-        build_one(args, Some(app), sign.clone())?;
+        build_one(args, Some(app), sign.clone(), Some(&base_dir))?;
     }
     Ok(())
+}
+
+/// The directory manifest-relative source paths are resolved against.
+fn manifest_base_dir(path: &Path) -> PathBuf {
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    }
 }
 
 /// Resolve `project.sign_key`, which names an environment variable holding the
@@ -236,18 +267,59 @@ fn resolve_sign_path(var: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(path))
 }
 
+/// Make a local path from the manifest relative to the manifest's directory.
+fn resolve_local_path(path: &str, base_dir: &Path) -> PathBuf {
+    let path = Path::new(path);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base_dir.join(path)
+    }
+}
+
+/// Resolve a flake installable, making a path-like reference (`path:`, `./`,
+/// `../`, `.`, `.#attr`, an absolute path) relative to the manifest directory.
+/// Registry and URL references are returned unchanged.
+fn resolve_flake(flake: &str, base_dir: &Path) -> String {
+    if let Some(rest) = flake.strip_prefix("path:") {
+        return format!("path:{}", resolve_local_path(rest, base_dir).display());
+    }
+    let (path, attr) = match flake.split_once('#') {
+        Some((path, attr)) => (path, Some(attr)),
+        None => (flake, None),
+    };
+    if !path_is_local(path) {
+        return flake.to_string();
+    }
+    let base = base_dir.join(path);
+    match attr {
+        Some(attr) => format!("{}#{attr}", base.display()),
+        None => base.display().to_string(),
+    }
+}
+
+fn path_is_local(path: &str) -> bool {
+    path.is_empty()
+        || Path::new(path).is_absolute()
+        || path == "."
+        || path == ".."
+        || path.starts_with("./")
+        || path.starts_with("../")
+}
+
 /// Resolve an app's source (`devenv` profile plus its captured env, or a flake
-/// installable) into the `(flake, env)` pair `pack::build` consumes.
-fn app_source(app: &config::App) -> Result<(String, BTreeMap<String, String>)> {
+/// installable) into the `(flake, env)` pair `pack::build` consumes. Path-like
+/// references are relative to `base_dir` (the manifest's directory).
+fn app_source(app: &config::App, base_dir: &Path) -> Result<(String, BTreeMap<String, String>)> {
     match (&app.devenv, &app.flake) {
         (Some(dir), None) => {
-            let dir = PathBuf::from(dir);
+            let dir = resolve_local_path(dir, base_dir);
             let devenv = cram_adapter_devenv::resolve(&dir)
                 .with_context(|| format!("resolving devenv project {}", dir.display()))?;
             eprintln!("cram: devenv profile {}", devenv.profile);
             Ok((devenv.profile, devenv.env))
         }
-        (None, Some(flake)) => Ok((flake.clone(), BTreeMap::new())),
+        (None, Some(flake)) => Ok((resolve_flake(flake, base_dir), BTreeMap::new())),
         _ => bail!(
             "app `{}`: exactly one of `devenv` or `flake` is required",
             app.name
@@ -257,7 +329,12 @@ fn app_source(app: &config::App) -> Result<(String, BTreeMap<String, String>)> {
 
 /// Build one artifact: either a single `--flake`/`--devenv` build (when `app`
 /// is `None`) or one app from `--config`.
-fn build_one(args: &BuildArgs, app: Option<&config::App>, sign: Option<PathBuf>) -> Result<()> {
+fn build_one(
+    args: &BuildArgs,
+    app: Option<&config::App>,
+    sign: Option<PathBuf>,
+    base_dir: Option<&Path>,
+) -> Result<()> {
     let output = match app {
         Some(app) if args.app.is_none() => args.output.join(&app.name),
         _ => args.output.clone(),
@@ -268,7 +345,8 @@ fn build_one(args: &BuildArgs, app: Option<&config::App>, sign: Option<PathBuf>)
     };
     let (flake, env, name, version, bin, gc_max_age_days, process_manager, update_url) = match app {
         Some(app) => {
-            let (flake, env) = app_source(app)?;
+            let base_dir = base_dir.context("internal error: missing manifest directory")?;
+            let (flake, env) = app_source(app, base_dir)?;
             (
                 flake,
                 env,
@@ -303,7 +381,7 @@ fn build_one(args: &BuildArgs, app: Option<&config::App>, sign: Option<PathBuf>)
                 flake,
                 env,
                 name,
-                args.version.clone(),
+                args.version.clone().unwrap_or_else(|| "0.1.0".to_string()),
                 bin,
                 args.gc_max_age_days,
                 args.process_manager.clone(),
@@ -355,5 +433,71 @@ fn default_runtime() -> Result<PathBuf> {
             "could not find launcher `cram-runtime` next to {}; pass --runtime",
             exe.display()
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(devenv: Option<&str>, flake: Option<&str>) -> config::App {
+        config::App {
+            name: "x".to_string(),
+            version: "0.0.1".to_string(),
+            domain: "x.example".to_string(),
+            channels: vec!["stable".to_string()],
+            devenv: devenv.map(str::to_string),
+            flake: flake.map(str::to_string),
+            bin: "bin/x".to_string(),
+            process_manager: None,
+            gc_max_age_days: None,
+        }
+    }
+
+    #[test]
+    fn manifest_base_dir_uses_manifest_parent() {
+        assert_eq!(
+            manifest_base_dir(Path::new("/some/dir/cram.toml")),
+            PathBuf::from("/some/dir")
+        );
+        assert_eq!(
+            manifest_base_dir(Path::new("cram.toml")),
+            PathBuf::from(".")
+        );
+    }
+
+    #[test]
+    fn devenv_path_resolves_against_manifest_dir() {
+        let err = app_source(&app(Some("env"), None), Path::new("/base"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("/base/env"), "{err}");
+    }
+
+    #[test]
+    fn absolute_devenv_path_is_unchanged() {
+        let err = app_source(&app(Some("/abs/env"), None), Path::new("/base"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("/abs/env"), "{err}");
+    }
+
+    #[test]
+    fn local_flake_path_resolves_against_manifest_dir() {
+        let (flake, env) = app_source(&app(None, Some("./app#x")), Path::new("/base")).unwrap();
+        assert_eq!(flake, "/base/./app#x");
+        assert!(env.is_empty());
+    }
+
+    #[test]
+    fn path_prefix_flake_resolves_against_manifest_dir() {
+        let (flake, _) = app_source(&app(None, Some("path:./app")), Path::new("/base")).unwrap();
+        assert_eq!(flake, "path:/base/./app");
+    }
+
+    #[test]
+    fn registry_flake_is_unchanged() {
+        let (flake, _) = app_source(&app(None, Some("nixpkgs#hello")), Path::new("/base")).unwrap();
+        assert_eq!(flake, "nixpkgs#hello");
     }
 }

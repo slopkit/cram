@@ -26,22 +26,25 @@ fn app_requires_config() {
 }
 
 #[test]
-fn config_conflicts_with_flake() {
-    let out = cram()
-        .args([
-            "build",
-            "--config",
-            "cram.toml",
-            "--flake",
-            "nixpkgs#hello",
-            "-o",
-            "out",
-        ])
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("cannot be used with"), "{err}");
+fn config_conflicts_with_source_identity_and_update_flags() {
+    let cases: &[&[&str]] = &[
+        &["--flake", "nixpkgs#hello"],
+        &["--devenv", "."],
+        &["--sign", "/tmp/key"],
+        &["--update-url", "file:///tmp/up"],
+        &["--bin", "bin/x"],
+        &["--name", "x"],
+        &["--version", "9.9.9"],
+    ];
+    for extra in cases {
+        let mut cmd = cram();
+        cmd.args(["build", "--config", "cram.toml", "-o", "out"]);
+        cmd.args(*extra);
+        let out = cmd.output().unwrap();
+        assert!(!out.status.success(), "{extra:?} was accepted");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("cannot be used with"), "{extra:?}: {err}");
+    }
 }
 
 #[test]
@@ -59,7 +62,26 @@ fn unknown_app_is_reported() {
         .unwrap();
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("no app matched"), "{err}");
+    assert!(err.contains("no app named `nope`"), "{err}");
+}
+
+#[test]
+fn all_apps_rejects_shared_sidecar() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("cram.toml");
+    std::fs::write(&manifest, ONE_APP).unwrap();
+
+    let out = cram()
+        .args(["build", "--config"])
+        .arg(&manifest)
+        .args(["-o"])
+        .arg(dir.path().join("out"))
+        .args(["--sbom", "sbom.json"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("pass --app"), "{err}");
 }
 
 #[test]
