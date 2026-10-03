@@ -215,7 +215,10 @@ fn private_binds_in(store: &Path, entries: &[&PayloadEntry]) -> Result<Vec<(Stri
             None => continue,
         };
         let src = store.join(base);
-        if path_exists(&src) {
+        // A store path can be a dangling symlink (its target is bound
+        // separately); the sandbox mechanisms cannot bind a broken link, so
+        // follow symlinks here and skip it.
+        if src.exists() {
             binds.push((
                 src.to_string_lossy().into_owned(),
                 format!("/nix/store/{base}"),
@@ -223,6 +226,24 @@ fn private_binds_in(store: &Path, entries: &[&PayloadEntry]) -> Result<Vec<(Stri
         }
     }
     Ok(binds)
+}
+
+/// `bin` directories (as seen inside the sandbox at `/nix/store/<base>/bin`)
+/// for payload entries that provide one, in either the system or private
+/// store. Used to build the child `PATH`.
+pub fn payload_bin_dirs(private_store: &Path, entries: &[&PayloadEntry]) -> Vec<String> {
+    let mut dirs = Vec::new();
+    for entry in entries {
+        let path = entry.path.trim_end_matches('/');
+        let logical_bin = format!("{path}/bin");
+        let base = path.rsplit('/').next().unwrap_or_default();
+        let in_system = Path::new(&logical_bin).is_dir();
+        let in_private = private_store.join(base).join("bin").is_dir();
+        if in_system || in_private {
+            dirs.push(logical_bin);
+        }
+    }
+    dirs
 }
 
 #[cfg(test)]
@@ -269,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn dangling_symlink_store_path_counts_as_present() {
+    fn dangling_symlink_store_path_is_present_but_not_bound() {
         let store = tempfile::tempdir().unwrap();
         let link = store.path().join("aaa-a");
         std::os::unix::fs::symlink("/nix/store/real-target", &link).unwrap();
@@ -278,8 +299,22 @@ mod tests {
         assert!(!link.exists());
         assert!(path_exists(&link));
 
+        // Extraction treats it as present, but it is not a bindable source.
         let link_entry = entry("/nix/store/aaa-a");
         let binds = private_binds_in(store.path(), &[&link_entry]).unwrap();
-        assert_eq!(binds.len(), 1);
+        assert!(binds.is_empty());
+    }
+
+    #[test]
+    fn payload_bin_dirs_use_private_store_and_skip_entries_without_bin() {
+        let private = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(private.path().join("abc-tool/bin")).unwrap();
+        std::fs::create_dir_all(private.path().join("def-data/share")).unwrap();
+
+        let with_bin = entry("/nix/store/abc-tool");
+        let without = entry("/nix/store/def-data");
+        let dirs = payload_bin_dirs(private.path(), &[&with_bin, &without]);
+
+        assert_eq!(dirs, vec!["/nix/store/abc-tool/bin".to_string()]);
     }
 }

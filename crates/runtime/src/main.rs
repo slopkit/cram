@@ -199,13 +199,11 @@ fn exec(argv: &[String], manifest: &Manifest, mechanism: &mechanism::Mechanism) 
 
 fn build_env(manifest: &Manifest) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = BTreeMap::new();
-    let mut path_entries: Vec<String> = Vec::new();
-    for entry in &manifest.payload {
-        let bin = format!("{}/bin", entry.path.trim_end_matches('/'));
-        if Path::new(&bin).is_dir() {
-            path_entries.push(bin);
-        }
-    }
+    let entries: Vec<&cram_core::manifest::PayloadEntry> = manifest.payload.iter().collect();
+    let mut path_entries: Vec<String> = match store::store_dir() {
+        Ok(private_store) => store::payload_bin_dirs(&private_store, &entries),
+        Err(_) => Vec::new(),
+    };
     if let Ok(existing) = std::env::var("PATH") {
         path_entries.push(existing);
     }
