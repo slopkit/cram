@@ -101,22 +101,24 @@ The embedded update spec becomes:
 `UpdateSpec.url` is replaced by `UpdateSpec.base`; the manifest schema stays at
 version 1 (project is pre-release).
 
-## 2. Install settings (`$HOME/<app>/cram.toml`)
+## 2. Install settings (`$HOME/<app>/cram.json`)
 
-Per-install user settings, distinct from the build manifest (same filename,
-context disambiguates it):
+Per-install user settings, read by the runtime. **JSON**, reusing `serde_json`
+(already linked for the manifest) so the runtime gains no config parser:
 
-```toml
-channel = "stable"   # or:
-# version = "1.2.3"
+```json
+{ "channel": "stable" }
 ```
+
+(or `{ "version": "1.2.3" }`). The build manifest `cram.toml` stays TOML and is
+parsed by the **CLI only**, never by the runtime.
 
 - The ref is the **user's** choice; the artifact is channel-agnostic.
 - Default `stable` when the file or key is absent.
 - `CRAM_CHANNEL` / `CRAM_VERSION` env vars override the file.
 - `app channel [<name>]` reads/sets it; `app update --channel <n>` and
   `app update --version <v>` set it before updating.
-- Written under `$HOME/<app>/cram.toml`; the schema is extensible (future:
+- Written under `$HOME/<app>/cram.json`; the schema is extensible (future:
   `gc_max_age_days`, `mechanism`, `base` override).
 
 ## 3. Update model
@@ -202,9 +204,11 @@ The app repo's job knows about Push; Push does not know about cram.
 
 ## 8. Runtime changes
 
-- Replace the `curl` subprocess with **`ureq` + `rustls` + `webpki-roots`**
-  (sync, redirect-following, roots compiled in for static musl). Keep `file://`
-  and bare-path support.
+- Replace the `curl` subprocess with **`rustls` + `ring` + `webpki-roots`** and
+  a minimal hand-rolled HTTP/1.1 `GET` (no HTTP crate): roots compiled in for a
+  static musl build, `opt-level = "z"`, TLS1.2+1.3. Measured cost ≈ +0.98 MB
+  (runtime ≈3.1 MB → ≈4.1 MB). Follow 3xx manually. Keep `file://` and
+  bare-path support.
 - `UpdateSpec.base`; `app update [--channel <n>] [--version <v>]
   [--skip-signature]`; `app channel [<name>]`.
 - Ref resolution + pointer following as in §3.
@@ -227,6 +231,6 @@ The app repo's job knows about Push; Push does not know about cram.
 - Cross-project checkout/token scope for the website repo; needs a token with
   write access, and concurrent releases must push atomically (retry on
   non-fast-forward).
-- `ureq`/`rustls` static-musl build size and cert roots.
+- `rustls`/`ring` static-musl build size (+~1 MB) and bundled cert roots.
 - A single website project serving several app domains must isolate
   `/.well-known/cram` per domain; v0 assumes one app per domain.
