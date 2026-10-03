@@ -3,8 +3,9 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The rest of the runtime fetches through this trait so tests can substitute a
 /// fake without a network.
@@ -14,6 +15,12 @@ pub trait HttpClient {
 
 /// Maximum number of `3xx` redirects followed before giving up.
 const MAX_REDIRECTS: usize = 10;
+
+/// Bound on TCP connect; DNS resolution happens before this.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Bound on each socket read/write so a hung server cannot block forever.
+const IO_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A real HTTP client: plain sockets for `http://`, rustls for `https://`.
 pub struct NetHttpClient {
@@ -71,8 +78,17 @@ impl HttpClient for NetHttpClient {
 impl NetHttpClient {
     fn get_once(&self, url: &str) -> Result<(u16, Option<String>, Vec<u8>)> {
         let parsed = parse_url(url)?;
-        let tcp = TcpStream::connect((parsed.host.as_str(), parsed.port))
-            .with_context(|| format!("connecting to {}:{}", parsed.host, parsed.port))?;
+        let addr = (parsed.host.as_str(), parsed.port)
+            .to_socket_addrs()
+            .with_context(|| format!("resolving {}:{}", parsed.host, parsed.port))?
+            .next()
+            .with_context(|| format!("no address for {}:{}", parsed.host, parsed.port))?;
+        let tcp = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
+            .with_context(|| format!("connecting to {addr}"))?;
+        tcp.set_read_timeout(Some(IO_TIMEOUT))
+            .context("setting read timeout")?;
+        tcp.set_write_timeout(Some(IO_TIMEOUT))
+            .context("setting write timeout")?;
 
         let raw = if parsed.tls {
             let server_name = rustls::pki_types::ServerName::try_from(parsed.host.clone())
@@ -115,6 +131,9 @@ fn resolve_location(base: &str, location: &str) -> Result<String> {
         return Ok(location.to_string());
     }
     let parsed = parse_url(base)?;
+    if let Some(rest) = location.strip_prefix("//") {
+        return Ok(format!("{}://{rest}", parsed.scheme));
+    }
     if location.starts_with('/') {
         return Ok(format!(
             "{}://{}{}",
@@ -215,15 +234,107 @@ pub fn response_body(
         .with_context(|| format!("malformed status code in `{status_line}` from {url}"))?;
 
     let mut location = None;
+    let mut content_length = None;
+    let mut transfer_encoding = None;
     for line in lines {
         if let Some((name, value)) = line.split_once(':') {
+            let value = value.trim();
             if name.eq_ignore_ascii_case("location") {
-                location = Some(value.trim().to_string());
+                location = Some(value.to_string());
+            } else if name.eq_ignore_ascii_case("content-length") {
+                content_length = Some(
+                    value
+                        .parse::<usize>()
+                        .with_context(|| format!("invalid Content-Length `{value}` from {url}"))?,
+                );
+            } else if name.eq_ignore_ascii_case("transfer-encoding") {
+                transfer_encoding = Some(value.to_string());
             }
         }
     }
 
-    Ok((status, location, rest.to_vec()))
+    let body = decode_body(rest, transfer_encoding.as_deref(), content_length, url)?;
+    Ok((status, location, body))
+}
+
+/// Turn the raw bytes after the header block into the message body, honouring
+/// `Transfer-Encoding: chunked` (which wins over `Content-Length`) and
+/// `Content-Length`.
+fn decode_body(
+    rest: &[u8],
+    transfer_encoding: Option<&str>,
+    content_length: Option<usize>,
+    url: &str,
+) -> Result<Vec<u8>> {
+    if let Some(encoding) = transfer_encoding {
+        if is_chunked(encoding) {
+            return decode_chunked(rest, url);
+        }
+        bail!("unsupported Transfer-Encoding `{encoding}` from {url}");
+    }
+    if let Some(length) = content_length {
+        if rest.len() < length {
+            bail!(
+                "truncated body from {url}: expected {length} bytes, got {}",
+                rest.len()
+            );
+        }
+        return Ok(rest[..length].to_vec());
+    }
+    Ok(rest.to_vec())
+}
+
+/// True when the last (and therefore active) transfer coding is `chunked`.
+fn is_chunked(transfer_encoding: &str) -> bool {
+    transfer_encoding
+        .split(',')
+        .map(str::trim)
+        .rfind(|coding| !coding.is_empty())
+        .is_some_and(|coding| coding.eq_ignore_ascii_case("chunked"))
+}
+
+/// Decode a `Transfer-Encoding: chunked` body into its concatenated payload.
+fn decode_chunked(mut rest: &[u8], url: &str) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    loop {
+        let line_end = find_crlf(rest)
+            .with_context(|| format!("malformed chunked body from {url}: missing chunk header"))?;
+        let size_line = std::str::from_utf8(&rest[..line_end])
+            .with_context(|| format!("non-UTF-8 chunk header from {url}"))?;
+        let size_hex = size_line.split(';').next().unwrap_or("").trim();
+        let size = usize::from_str_radix(size_hex, 16)
+            .with_context(|| format!("invalid chunk size `{size_hex}` from {url}"))?;
+        rest = &rest[line_end + 2..];
+
+        if size == 0 {
+            // Skip optional trailers up to the terminating blank line.
+            loop {
+                let trailer_end = find_crlf(rest)
+                    .with_context(|| format!("malformed chunked trailers from {url}"))?;
+                let trailer = &rest[..trailer_end];
+                rest = &rest[trailer_end + 2..];
+                if trailer.is_empty() {
+                    break;
+                }
+            }
+            return Ok(body);
+        }
+
+        if rest.len() < size {
+            bail!("truncated chunked body from {url}: need {size} bytes");
+        }
+        body.extend_from_slice(&rest[..size]);
+        rest = &rest[size..];
+
+        if !rest.starts_with(b"\r\n") {
+            bail!("missing CRLF after chunk from {url}");
+        }
+        rest = &rest[2..];
+    }
+}
+
+fn find_crlf(data: &[u8]) -> Option<usize> {
+    data.windows(2).position(|window| window == b"\r\n")
 }
 
 #[cfg(test)]
@@ -273,6 +384,77 @@ mod tests {
             .get(&format!("http://127.0.0.1:{port}/hello"))
             .unwrap();
         assert_eq!(body, b"hello");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn decodes_content_length_and_chunked() {
+        let head = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n";
+        let (status, _loc, body) = response_body(head, b"hello world", "https://x").unwrap();
+        assert_eq!((status, body.as_slice()), (200, b"hello".as_slice()));
+
+        let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n";
+        let rest = b"3\r\nfoo\r\n3\r\nbar\r\n0\r\n\r\n";
+        let (_status, _loc, body) = response_body(head, rest, "https://x").unwrap();
+        assert_eq!(body, b"foobar");
+
+        let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n";
+        let (_status, _loc, body) = response_body(head, rest, "https://x").unwrap();
+        assert_eq!(body, b"foobar");
+    }
+
+    #[test]
+    fn resolves_protocol_relative_redirects() {
+        assert_eq!(
+            resolve_location("https://x/a/b", "//cdn.example/z").unwrap(),
+            "https://cdn.example/z"
+        );
+        assert_eq!(
+            resolve_location("http://x/a/b", "//cdn.example").unwrap(),
+            "http://cdn.example"
+        );
+        assert_eq!(
+            resolve_location("https://x/a/b", "/root").unwrap(),
+            "https://x/root"
+        );
+        assert_eq!(
+            resolve_location("https://x/a/b", "c").unwrap(),
+            "https://x/a/c"
+        );
+        assert_eq!(
+            resolve_location("https://x/a/b", "https://y/z").unwrap(),
+            "https://y/z"
+        );
+    }
+
+    #[test]
+    fn chunked_http_get_round_trips() {
+        use std::io::BufRead;
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut reader = std::io::BufReader::new(sock.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            sock.write_all(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
+            )
+            .unwrap();
+        });
+
+        let client = NetHttpClient::new().unwrap();
+        let body = client
+            .get(&format!("http://127.0.0.1:{port}/chunked"))
+            .unwrap();
+        assert_eq!(body, b"hello world");
         server.join().unwrap();
     }
 }
