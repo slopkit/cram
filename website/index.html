@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>cram demo</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        font: 16px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+        background: #0d1117;
+        color: #e6edf3;
+      }
+      main {
+        max-width: 46rem;
+        margin: 0 auto;
+        padding: 4rem 1.5rem;
+      }
+      h1 {
+        font-size: 2rem;
+        margin: 0 0 0.25rem;
+      }
+      p.lead {
+        color: #9da7b3;
+        margin-top: 0;
+      }
+      code,
+      pre {
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 6px;
+      }
+      code {
+        padding: 0.1em 0.35em;
+      }
+      pre {
+        padding: 1rem;
+        overflow-x: auto;
+      }
+      a {
+        color: #58a6ff;
+      }
+      ul {
+        padding-left: 1.2rem;
+      }
+      footer {
+        margin-top: 3rem;
+        color: #6e7681;
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>cram demo</h1>
+      <p class="lead">
+        One self-contained binary that bundles two GUI apps and launches them.
+      </p>
+
+      <p>
+        The <code>demo</code> CLI needs neither Nix nor the GUI apps installed:
+        cram packs <code>galculator</code> and <code>thunar</code> into the
+        binary itself.
+      </p>
+
+      <pre><code>$ demo calc      # opens galculator
+$ demo thunar    # opens thunar</code></pre>
+
+      <h2>Install</h2>
+      <p>
+        Download the artifact for your platform, make it executable, and run it:
+      </p>
+      <pre><code>$ curl -fLo demo https://cram-demo.slopkit.dev/.well-known/cram/channels/stable
+$ chmod +x demo
+$ ./demo calc</code></pre>
+
+      <p>
+        The same binary can update itself from the <code>stable</code> channel:
+      </p>
+      <pre><code>$ ./demo update</code></pre>
+
+      <h2>What this exercises</h2>
+      <ul>
+        <li>Packing a devenv profile (the launcher plus two GTK apps) into one file.</li>
+        <li>Resolving the update channel from <code>/.well-known/cram</code>.</li>
+        <li>Launching bundled binaries on a host with no Nix store.</li>
+      </ul>
+
+      <footer>cram — bundle an environment into a single file.</footer>
+    </main>
+  </body>
+</html>

@@ -7,6 +7,8 @@ members = [
     "crates/adapter-devenv",
     "crates/windows-launcher",
 ]
+# The demo is a consumer of cram, not part of its workspace.
+exclude = ["demo"]
 
 [workspace.package]
 version = "0.1.0"
