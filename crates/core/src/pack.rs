@@ -37,6 +37,8 @@ pub struct BuildOptions {
     pub bwrap: Option<PathBuf>,
     /// Static `proot` binary to embed.
     pub proot: Option<PathBuf>,
+    /// App environment to capture into the manifest.
+    pub env: BTreeMap<String, String>,
 }
 
 pub fn build(opts: &BuildOptions) -> Result<Manifest> {
@@ -67,7 +69,7 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
             .process_manager
             .clone()
             .map(|command| ServicesSpec { command }),
-        env: BTreeMap::new(),
+        env: opts.env.clone(),
         compat: Compat {
             arch: std::env::consts::ARCH.to_string(),
             glibc_min: "2.17".to_string(),

@@ -6,6 +6,7 @@ use cram_core::{
     artifact,
     pack::{self, BuildOptions},
 };
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -188,18 +189,19 @@ fn build(args: BuildArgs) -> Result<()> {
         Some(path) => path,
         None => default_runtime()?,
     };
-    let flake = match (&args.flake, &args.devenv) {
-        (Some(flake), None) => flake.clone(),
+    let (flake, env) = match (&args.flake, &args.devenv) {
+        (Some(flake), None) => (flake.clone(), BTreeMap::new()),
         (None, Some(dir)) => {
-            let env = cram_adapter_devenv::resolve(dir)
+            let devenv = cram_adapter_devenv::resolve(dir)
                 .with_context(|| format!("resolving devenv project {}", dir.display()))?;
-            eprintln!("cram: devenv profile {}", env.profile);
-            env.profile
+            eprintln!("cram: devenv profile {}", devenv.profile);
+            (devenv.profile, devenv.env)
         }
         _ => bail!("provide exactly one of --flake or --devenv"),
     };
     let opts = BuildOptions {
         flake,
+        env,
         bin: args.bin,
         name: args.name,
         version: args.version,
