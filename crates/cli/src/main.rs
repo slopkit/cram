@@ -10,7 +10,7 @@ use cram_core::{
     pack::{self, BuildOptions},
 };
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
 #[command(name = "cram", version, about = "Build single-file Nix app artifacts")]
@@ -49,11 +49,17 @@ struct BuildArgs {
     /// Pack a devenv project's environment instead of a flake.
     #[arg(long, value_name = "DIR", conflicts_with = "flake")]
     devenv: Option<PathBuf>,
+    /// Build every app (or one with --app) from a cram.toml manifest.
+    #[arg(long, value_name = "FILE", conflicts_with = "flake")]
+    config: Option<PathBuf>,
+    /// With --config, build only this app.
+    #[arg(long, requires = "config")]
+    app: Option<String>,
     /// Main executable, absolute or relative to the flake output (e.g. bin/hello).
-    #[arg(long)]
-    bin: String,
-    #[arg(long)]
-    name: String,
+    #[arg(long, required_unless_present = "config")]
+    bin: Option<String>,
+    #[arg(long, required_unless_present = "config")]
+    name: Option<String>,
     #[arg(long, default_value = "0.1.0")]
     version: String,
     #[arg(short, long)]
@@ -188,44 +194,147 @@ fn verify(path: &std::path::Path, pubkeys: &[String]) -> Result<()> {
 }
 
 fn build(args: BuildArgs) -> Result<()> {
-    let runtime = match args.runtime {
-        Some(path) => path,
-        None => default_runtime()?,
+    match &args.config {
+        Some(path) => build_from_config(&args, path),
+        None => build_one(&args, None, args.sign.clone()),
+    }
+}
+
+/// Build every selected app from a `cram.toml` manifest. With `--app`, a single
+/// app is written to `-o` (a file); otherwise every app is written to
+/// `<output-dir>/<app-name>`.
+fn build_from_config(args: &BuildArgs, path: &Path) -> Result<()> {
+    let cfg = config::load(path)?;
+    let selected: Vec<&config::App> = match &args.app {
+        Some(name) => cfg.apps.iter().filter(|a| &a.name == name).collect(),
+        None => cfg.apps.iter().collect(),
     };
-    let (flake, env) = match (&args.flake, &args.devenv) {
-        (Some(flake), None) => (flake.clone(), BTreeMap::new()),
-        (None, Some(dir)) => {
-            let devenv = cram_adapter_devenv::resolve(dir)
+    if selected.is_empty() {
+        bail!("no app matched");
+    }
+    let sign = cfg
+        .project
+        .sign_key
+        .as_deref()
+        .map(resolve_sign_path)
+        .transpose()?;
+    if args.app.is_none() {
+        std::fs::create_dir_all(&args.output)
+            .with_context(|| format!("creating output directory {}", args.output.display()))?;
+    }
+    for app in selected {
+        build_one(args, Some(app), sign.clone())?;
+    }
+    Ok(())
+}
+
+/// Resolve `project.sign_key`, which names an environment variable holding the
+/// path to the minisign secret key.
+fn resolve_sign_path(var: &str) -> Result<PathBuf> {
+    let path =
+        std::env::var(var).with_context(|| format!("sign_key env var `{var}` is not set"))?;
+    Ok(PathBuf::from(path))
+}
+
+/// Resolve an app's source (`devenv` profile plus its captured env, or a flake
+/// installable) into the `(flake, env)` pair `pack::build` consumes.
+fn app_source(app: &config::App) -> Result<(String, BTreeMap<String, String>)> {
+    match (&app.devenv, &app.flake) {
+        (Some(dir), None) => {
+            let dir = PathBuf::from(dir);
+            let devenv = cram_adapter_devenv::resolve(&dir)
                 .with_context(|| format!("resolving devenv project {}", dir.display()))?;
             eprintln!("cram: devenv profile {}", devenv.profile);
-            (devenv.profile, devenv.env)
+            Ok((devenv.profile, devenv.env))
         }
-        _ => bail!("provide exactly one of --flake or --devenv"),
+        (None, Some(flake)) => Ok((flake.clone(), BTreeMap::new())),
+        _ => bail!(
+            "app `{}`: exactly one of `devenv` or `flake` is required",
+            app.name
+        ),
+    }
+}
+
+/// Build one artifact: either a single `--flake`/`--devenv` build (when `app`
+/// is `None`) or one app from `--config`.
+fn build_one(args: &BuildArgs, app: Option<&config::App>, sign: Option<PathBuf>) -> Result<()> {
+    let output = match app {
+        Some(app) if args.app.is_none() => args.output.join(&app.name),
+        _ => args.output.clone(),
+    };
+    let runtime = match &args.runtime {
+        Some(path) => path.clone(),
+        None => default_runtime()?,
+    };
+    let (flake, env, name, version, bin, gc_max_age_days, process_manager, update_url) = match app {
+        Some(app) => {
+            let (flake, env) = app_source(app)?;
+            (
+                flake,
+                env,
+                app.name.clone(),
+                app.version.clone(),
+                app.bin.clone(),
+                app.gc_max_age_days.unwrap_or(args.gc_max_age_days),
+                app.process_manager.clone(),
+                Some(app.update_base()),
+            )
+        }
+        None => {
+            let (flake, env) = match (&args.flake, &args.devenv) {
+                (Some(flake), None) => (flake.clone(), BTreeMap::new()),
+                (None, Some(dir)) => {
+                    let devenv = cram_adapter_devenv::resolve(dir)
+                        .with_context(|| format!("resolving devenv project {}", dir.display()))?;
+                    eprintln!("cram: devenv profile {}", devenv.profile);
+                    (devenv.profile, devenv.env)
+                }
+                _ => bail!("provide exactly one of --flake or --devenv"),
+            };
+            let name = args
+                .name
+                .clone()
+                .context("--name is required without --config")?;
+            let bin = args
+                .bin
+                .clone()
+                .context("--bin is required without --config")?;
+            (
+                flake,
+                env,
+                name,
+                args.version.clone(),
+                bin,
+                args.gc_max_age_days,
+                args.process_manager.clone(),
+                args.update_url.clone(),
+            )
+        }
     };
     let opts = BuildOptions {
         flake,
         env,
-        bin: args.bin,
-        name: args.name,
-        version: args.version,
+        bin,
+        name,
+        version,
         runtime,
-        output: args.output.clone(),
-        gc_max_age_days: args.gc_max_age_days,
-        process_manager: args.process_manager,
+        output: output.clone(),
+        gc_max_age_days,
+        process_manager,
         licenses: Vec::new(),
-        update_url: args.update_url,
-        sign_with: args.sign,
-        sbom_out: args.sbom,
-        notices_out: args.notices,
-        bwrap: args.bwrap,
-        proot: args.proot,
+        update_url,
+        sign_with: sign,
+        sbom_out: args.sbom.clone(),
+        notices_out: args.notices.clone(),
+        bwrap: args.bwrap.clone(),
+        proot: args.proot.clone(),
     };
     let manifest = pack::build(&opts)?;
     eprintln!(
         "built {} {} -> {} ({} store paths, {} bytes manifest)",
         manifest.name,
         manifest.version,
-        args.output.display(),
+        output.display(),
         manifest.payload.len(),
         manifest.to_json_bytes_pretty()?.len()
     );
