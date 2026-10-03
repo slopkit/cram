@@ -15,13 +15,6 @@ pub enum Ref {
     Version(String),
 }
 
-impl Default for Ref {
-    /// The `stable` channel, matching `Settings::reference`'s fallback.
-    fn default() -> Self {
-        Ref::Channel("stable".to_string())
-    }
-}
-
 impl Ref {
     /// The URL segment below an update base, e.g. `<base>/channels/stable` or
     /// `<base>/versions/1.2.3`.
