@@ -26,7 +26,7 @@ SBOM + notices; GitLab CI.
 - [x] `app update` (file:// / curl, atomic self-replace)
 - [x] minisign signing + fail-closed verification (`keygen`, `--sign`, `--pubkey`)
 - [x] CycloneDX SBOM + third-party notices embedded and emitted as sidecars
-- [x] Static musl `cram` CLI + launcher (`scripts/build-static.sh`) for hosts with no Nix
+- [x] Static musl `cram` CLI + launcher (`cargo zigbuild`) for hosts with no Nix
 - [x] Bundled static `bwrap`/`proot` embedded and extracted on first run (`nix/mechanisms.nix`)
 - [x] Clean-room test: runs in a container with no `/nix/store` (`scripts/clean-room-test.sh`)
 - [x] GitLab CI (fmt, clippy, test, gnu CLI + static musl launcher)
@@ -107,13 +107,21 @@ upstream from each store path.
 ### Static binaries and bundled mechanisms
 
 For the app to start on a host with no Nix store, the launcher must be static.
-`scripts/build-static.sh` builds static musl `cram` (the CLI) and
-`cram-runtime` (the launcher), both runnable on any Linux:
+`cargo zigbuild` builds static musl `cram` (the CLI) and `cram-runtime` (the
+launcher), both runnable on any Linux. In the devenv shell this is the
+`build-static` command; elsewhere install
+[`cargo-zigbuild`](https://github.com/rust-cross/cargo-zigbuild) (`pip install
+cargo-zigbuild` also installs `zig`):
 
 ```console
-$ scripts/build-static.sh
+$ build-static          # devenv shell; equivalent to:
+$ cargo zigbuild --release --locked --target x86_64-unknown-linux-musl \
+    -p cram-cli -p cram-runtime
 # -> target/x86_64-unknown-linux-musl/release/{cram,cram-runtime}  (statically linked)
 ```
+
+`zig` is used only as the C compiler/linker, so the `rusqlite`/`zstd` C
+dependencies cross-compile without a `musl-gcc` toolchain.
 
 CI publishes these plus `cram-linux-x86_64.tar.gz` and `SHA256SUMS` as job
 artifacts.
@@ -172,8 +180,19 @@ crates/windows-launcher  WSL launcher (stub)
 
 ## Development
 
-The workspace pins `stable` in `rust-toolchain.toml`. If your default toolchain
-is a broken `nightly`, run Cargo through rustup:
+The workspace pins its toolchain in `rust-toolchain.toml` (including the
+`x86_64-unknown-linux-musl` target used by `build-static`).
+
+A [devenv](https://devenv.sh) shell provides the toolchain and cargo-zigbuild:
+
+```console
+$ devenv shell          # or: direnv allow
+$ cargo test
+$ build-static          # static musl binaries
+```
+
+Without devenv, install `cargo-zigbuild` yourself. If your default toolchain is
+a broken `nightly`, run Cargo through rustup:
 
 ```console
 $ rustup run stable cargo test

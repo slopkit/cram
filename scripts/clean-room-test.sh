@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Clean-room smoke test: pack hello with a static launcher and bundled
 # mechanisms, then run it in a container that has no /nix/store and no
-# bwrap/proot. Requires nix and docker (or podman).
+# bwrap/proot. Requires nix, docker (or podman), and cargo-zigbuild
+# (provided by `devenv shell`).
 set -euo pipefail
 
 IMAGE=${IMAGE:-docker.io/library/alpine:3.20}
@@ -9,7 +10,9 @@ RUNNER=${RUNNER:-docker}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
-scripts/build-static.sh
+cargo zigbuild --release --locked \
+  --target x86_64-unknown-linux-musl \
+  -p cram-cli -p cram-runtime
 cargo build --release --locked
 
 nix-build nix/mechanisms.nix -A bwrap -o /tmp/cram-bwrap

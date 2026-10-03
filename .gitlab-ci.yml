@@ -3,7 +3,8 @@ stages:
   - build
 
 default:
-  image: rust:latest
+  tags:
+    - nix
   cache:
     key:
       files:
@@ -17,16 +18,12 @@ variables:
 check:
   stage: check
   script:
-    - cargo fmt --all -- --check
-    - cargo clippy --all-targets --locked -- -D warnings
-    - cargo test --locked
+    - devenv shell -- check
 
 build:
   stage: build
-  before_script:
-    - apt-get update && apt-get install -y musl-tools file
   script:
-    - scripts/build-static.sh
+    - devenv shell -- build-static
     - mkdir -p dist
     - cp target/x86_64-unknown-linux-musl/release/cram target/x86_64-unknown-linux-musl/release/cram-runtime dist/
     - (cd dist && sha256sum cram cram-runtime > SHA256SUMS)
