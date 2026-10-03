@@ -47,7 +47,7 @@ cram:release:
         name="$[[ inputs.sign_key ]]"
         SIGN=(--sign "${!name}")
       fi
-      nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#devenv -- \
+      nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#devenv -c \
         "$CRAM" build --config "$[[ inputs.config ]]" --app "$APP" \
         --runtime "$RUNTIME" \
         --bwrap "$CI_PROJECT_DIR/.bwrap/bin/bwrap" \
