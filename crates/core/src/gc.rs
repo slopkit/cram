@@ -86,7 +86,7 @@ pub fn apply(db_path: &Path, store: &Path, plan: &GcPlan) -> Result<u64> {
     for path in &plan.delete {
         let base = path.rsplit('/').next().unwrap_or(path.as_str());
         let target = store.join(base);
-        if target.exists() {
+        if crate::store::path_exists(&target) {
             remove_any(&target)
                 .with_context(|| format!("removing store path {}", target.display()))?;
         }

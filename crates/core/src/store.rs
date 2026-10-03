@@ -84,6 +84,16 @@ pub fn ensure_mechanisms(self_path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Whether a store path is present, without following symlinks.
+///
+/// A store path can itself be a symlink (e.g. a `-man` output pointing at its
+/// real path). When only the logical `/nix/store` is absent, such a symlink
+/// dangles, so `Path::exists()` would wrongly report it missing and re-extract
+/// it over the existing link.
+pub(crate) fn path_exists(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
 /// Payload entries that are neither in the system store nor already extracted.
 pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
     let private_store = store_dir().ok();
@@ -91,11 +101,11 @@ pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
         .payload
         .iter()
         .filter(|entry| {
-            if Path::new(&entry.path).exists() {
+            if path_exists(Path::new(&entry.path)) {
                 return false;
             }
             if let (Some(store), Some(base)) = (&private_store, path_basename(&entry.path)) {
-                if store.join(base).exists() {
+                if path_exists(&store.join(base)) {
                     return false;
                 }
             }
@@ -141,7 +151,7 @@ pub fn extract(zip_bytes: &[u8], entries: &[&PayloadEntry]) -> Result<usize> {
         let base = path_basename(&entry.path)
             .with_context(|| format!("store path `{}` has no basename", entry.path))?;
         let target = store.join(base);
-        if target.exists() {
+        if path_exists(&target) {
             continue;
         }
         let mut member = archive
@@ -205,7 +215,7 @@ fn private_binds_in(store: &Path, entries: &[&PayloadEntry]) -> Result<Vec<(Stri
             None => continue,
         };
         let src = store.join(base);
-        if src.exists() {
+        if path_exists(&src) {
             binds.push((
                 src.to_string_lossy().into_owned(),
                 format!("/nix/store/{base}"),
@@ -256,5 +266,20 @@ mod tests {
         let binds = private_binds_in(store.path(), &[&present, &absent]).unwrap();
         assert_eq!(binds.len(), 1);
         assert_eq!(binds[0].1, "/nix/store/aaa-a");
+    }
+
+    #[test]
+    fn dangling_symlink_store_path_counts_as_present() {
+        let store = tempfile::tempdir().unwrap();
+        let link = store.path().join("aaa-a");
+        std::os::unix::fs::symlink("/nix/store/real-target", &link).unwrap();
+
+        // `exists()` follows the link and reports false; presence must not.
+        assert!(!link.exists());
+        assert!(path_exists(&link));
+
+        let link_entry = entry("/nix/store/aaa-a");
+        let binds = private_binds_in(store.path(), &[&link_entry]).unwrap();
+        assert_eq!(binds.len(), 1);
     }
 }
