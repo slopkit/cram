@@ -2,6 +2,7 @@
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::path::Path;
 
 #[derive(Debug, Deserialize)]
@@ -56,7 +57,11 @@ pub fn load(path: &Path) -> Result<Config> {
     if cfg.apps.is_empty() {
         bail!("{}: no [[app]] entries", path.display());
     }
+    let mut seen = HashSet::new();
     for app in &cfg.apps {
+        if !seen.insert(app.name.as_str()) {
+            bail!("app `{}`: duplicate app name", app.name);
+        }
         app.validate()?;
     }
     Ok(cfg)
@@ -143,6 +148,35 @@ bin = "bin/rig-runtime"
             "https://rig-runtime.slopkit.dev/.well-known/cram"
         );
         assert_eq!(cfg.apps[0].release_channel(), "stable");
+    }
+
+    #[test]
+    fn rejects_duplicate_app_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("cram.toml");
+        std::fs::write(
+            &p,
+            r#"
+[[app]]
+name = "dup"
+version = "1.0.0"
+domain = "a.example"
+channels = ["stable"]
+devenv = "."
+bin = "bin/a"
+
+[[app]]
+name = "dup"
+version = "2.0.0"
+domain = "b.example"
+channels = ["stable"]
+devenv = "."
+bin = "bin/b"
+"#,
+        )
+        .unwrap();
+        let err = load(&p).unwrap_err().to_string();
+        assert!(err.contains("app `dup`: duplicate app name"), "{err}");
     }
 
     #[test]

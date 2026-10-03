@@ -373,6 +373,13 @@ fn app_source(app: &config::App, base_dir: &Path) -> Result<(String, BTreeMap<St
     }
 }
 
+/// Resolve an app's external process manager: a value set in the manifest wins,
+/// otherwise fall back to `--process-manager`.
+fn pick_process_manager(app: Option<&[String]>, cli: Option<&[String]>) -> Option<Vec<String>> {
+    app.map(<[String]>::to_vec)
+        .or_else(|| cli.map(<[String]>::to_vec))
+}
+
 /// Build one artifact: either a single `--flake`/`--devenv` build (when `app`
 /// is `None`) or one app from `--config`.
 fn build_one(
@@ -400,7 +407,10 @@ fn build_one(
                 app.version.clone(),
                 app.bin.clone(),
                 app.gc_max_age_days.unwrap_or(args.gc_max_age_days),
-                app.process_manager.clone(),
+                pick_process_manager(
+                    app.process_manager.as_deref(),
+                    args.process_manager.as_deref(),
+                ),
                 Some(app.update_base()),
             )
         }
@@ -545,5 +555,24 @@ mod tests {
     fn registry_flake_is_unchanged() {
         let (flake, _) = app_source(&app(None, Some("nixpkgs#hello")), Path::new("/base")).unwrap();
         assert_eq!(flake, "nixpkgs#hello");
+    }
+
+    #[test]
+    fn process_manager_prefers_app_value_and_falls_back_to_cli() {
+        let app_pm = vec!["devenv".to_string(), "up".to_string()];
+        let cli_pm = vec!["process-compose".to_string()];
+        assert_eq!(
+            pick_process_manager(Some(app_pm.as_slice()), Some(cli_pm.as_slice())),
+            Some(app_pm.clone())
+        );
+        assert_eq!(
+            pick_process_manager(None, Some(cli_pm.as_slice())),
+            Some(cli_pm.clone())
+        );
+        assert_eq!(
+            pick_process_manager(Some(app_pm.as_slice()), None),
+            Some(app_pm)
+        );
+        assert_eq!(pick_process_manager(None, None), None);
     }
 }
