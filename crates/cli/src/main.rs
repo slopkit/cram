@@ -1,5 +1,8 @@
 //! `cram` command-line interface.
 
+#[allow(dead_code)]
+mod config;
+
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
 use cram_core::{
