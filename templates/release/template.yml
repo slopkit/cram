@@ -121,7 +121,7 @@ cram:bump:
     - !reference [.cram:clone-and-build, script]
     - OUT="$("$CRAM" bump --config "$[[ inputs.config ]]" "$APP" "$PART" 2>&1)"
     - VERSION="$(printf '%s' "$OUT" | sed -n 's/.* -> //p')"
-    - test -n "$VERSION" || { echo "could not read new version from: $OUT"; exit 1; }
+    - test -n "$VERSION" || { echo "bump could not read the new version from $OUT"; exit 1; }
     - |
       name="$[[ inputs.push_token ]]"
       if [ -z "$name" ]; then echo "push_token input is required for cram:bump"; exit 1; fi
