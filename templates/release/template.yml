@@ -123,6 +123,7 @@ cram:bump:
     - VERSION="$(printf '%s' "$OUT" | sed -n 's/.* -> //p')"
     - |
       name="$[[ inputs.push_token ]]"
+      if [ -z "$name" ]; then echo "push_token input is required for cram:bump"; exit 1; fi
       TOKEN="${!name}"
       git config user.email "cram@${CI_SERVER_HOST}"
       git config user.name "cram bump"
