@@ -119,8 +119,9 @@ cram:bump:
     - APP="$[[ inputs.app ]]"
     - PART="${CRAM_BUMP_PART:?set CRAM_BUMP_PART to major|minor|patch}"
     - !reference [.cram:clone-and-build, script]
-    - OUT="$("$CRAM" bump --config "$[[ inputs.config ]]" "$APP" "$PART")"
+    - OUT="$("$CRAM" bump --config "$[[ inputs.config ]]" "$APP" "$PART" 2>&1)"
     - VERSION="$(printf '%s' "$OUT" | sed -n 's/.* -> //p')"
+    - test -n "$VERSION" || { echo "could not read new version from: $OUT"; exit 1; }
     - |
       name="$[[ inputs.push_token ]]"
       if [ -z "$name" ]; then echo "push_token input is required for cram:bump"; exit 1; fi
@@ -128,7 +129,7 @@ cram:bump:
       git config user.email "cram@${CI_SERVER_HOST}"
       git config user.name "cram bump"
       git add "$[[ inputs.config ]]"
-      git commit -m "[skip ci] ${APP} ${VERSION}"
+      git commit -m "${APP} ${VERSION}"
       git tag "${APP}-v${VERSION}"
       git push "https://oauth2:${TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" HEAD:main
       git push "https://oauth2:${TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "refs/tags/${APP}-v${VERSION}"
