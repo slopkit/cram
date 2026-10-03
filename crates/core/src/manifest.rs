@@ -54,9 +54,9 @@ pub fn fingerprint(name: &str, version: &str, entries: &[PayloadEntry]) -> Strin
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateSpec {
-    /// Where to fetch a replacement artifact: a `file://` URL, a bare path,
-    /// or an `http(s)://` URL.
-    pub url: String,
+    /// Update base, e.g. `https://<domain>/.well-known/cram`. The runtime
+    /// appends `/channels/<name>` or `/versions/<version>`.
+    pub base: String,
     /// minisign public key. When set, the fetched artifact must be signed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_key: Option<String>,

@@ -77,8 +77,8 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
             max_age_days: opts.gc_max_age_days,
         },
         licenses: opts.licenses.clone(),
-        update: opts.update_url.clone().map(|url| UpdateSpec {
-            url,
+        update: opts.update_url.clone().map(|base| UpdateSpec {
+            base,
             public_key: None,
         }),
         signatures: Vec::new(),

@@ -17,7 +17,7 @@ pub fn run(self_path: &Path, manifest: &Manifest) -> Result<()> {
         .as_ref()
         .context("this app does not define an update source")?;
 
-    let bytes = fetch(&spec.url)?;
+    let bytes = fetch(&spec.base)?;
 
     let mut cursor = Cursor::new(&bytes);
     let new_manifest =
@@ -156,7 +156,7 @@ mod tests {
             gc: GcPolicy { max_age_days: 30 },
             licenses: Vec::new(),
             update: Some(UpdateSpec {
-                url: url.into(),
+                base: url.into(),
                 public_key: None,
             }),
             signatures: Vec::new(),
