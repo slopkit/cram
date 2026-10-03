@@ -78,13 +78,32 @@ impl HttpClient for NetHttpClient {
 impl NetHttpClient {
     fn get_once(&self, url: &str) -> Result<(u16, Option<String>, Vec<u8>)> {
         let parsed = parse_url(url)?;
-        let addr = (parsed.host.as_str(), parsed.port)
+        let addrs = (parsed.host.as_str(), parsed.port)
             .to_socket_addrs()
-            .with_context(|| format!("resolving {}:{}", parsed.host, parsed.port))?
-            .next()
-            .with_context(|| format!("no address for {}:{}", parsed.host, parsed.port))?;
-        let tcp = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
-            .with_context(|| format!("connecting to {addr}"))?;
+            .with_context(|| format!("resolving {}:{}", parsed.host, parsed.port))?;
+
+        // Try every resolved address (e.g. both A and AAAA) before giving up;
+        // an unreachable IPv6 address must not mask a reachable IPv4 one.
+        let mut last_error = None;
+        let mut connected = None;
+        for addr in addrs {
+            match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
+                Ok(stream) => {
+                    connected = Some(stream);
+                    break;
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        let tcp = match connected {
+            Some(stream) => stream,
+            None => {
+                let reason = last_error
+                    .map(|error| error.to_string())
+                    .unwrap_or_else(|| "no addresses resolved".to_string());
+                bail!("connecting to {}:{}: {reason}", parsed.host, parsed.port);
+            }
+        };
         tcp.set_read_timeout(Some(IO_TIMEOUT))
             .context("setting read timeout")?;
         tcp.set_write_timeout(Some(IO_TIMEOUT))
@@ -266,11 +285,12 @@ fn decode_body(
     content_length: Option<usize>,
     url: &str,
 ) -> Result<Vec<u8>> {
-    if let Some(encoding) = transfer_encoding {
-        if is_chunked(encoding) {
-            return decode_chunked(rest, url);
+    match transfer_encoding {
+        Some(encoding) if is_chunked(encoding) => return decode_chunked(rest, url),
+        Some(encoding) if !is_identity(encoding) => {
+            bail!("unsupported Transfer-Encoding `{encoding}` from {url}");
         }
-        bail!("unsupported Transfer-Encoding `{encoding}` from {url}");
+        _ => {}
     }
     if let Some(length) = content_length {
         if rest.len() < length {
@@ -286,11 +306,22 @@ fn decode_body(
 
 /// True when the last (and therefore active) transfer coding is `chunked`.
 fn is_chunked(transfer_encoding: &str) -> bool {
+    last_coding(transfer_encoding).is_some_and(|coding| coding.eq_ignore_ascii_case("chunked"))
+}
+
+/// `identity`, or an absent/empty coding, means no transfer framing is applied.
+fn is_identity(transfer_encoding: &str) -> bool {
+    match last_coding(transfer_encoding) {
+        Some(coding) => coding.eq_ignore_ascii_case("identity"),
+        None => true,
+    }
+}
+
+fn last_coding(transfer_encoding: &str) -> Option<&str> {
     transfer_encoding
         .split(',')
         .map(str::trim)
         .rfind(|coding| !coding.is_empty())
-        .is_some_and(|coding| coding.eq_ignore_ascii_case("chunked"))
 }
 
 /// Decode a `Transfer-Encoding: chunked` body into its concatenated payload.
@@ -401,6 +432,15 @@ mod tests {
         let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n";
         let (_status, _loc, body) = response_body(head, rest, "https://x").unwrap();
         assert_eq!(body, b"foobar");
+
+        let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\n";
+        let (_status, _loc, body) = response_body(head, rest, "https://x").unwrap();
+        assert_eq!(body, b"foobar");
+
+        // `identity` applies no framing, so Content-Length still governs.
+        let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: identity\r\nContent-Length: 3\r\n";
+        let (_status, _loc, body) = response_body(head, b"abcxx", "https://x").unwrap();
+        assert_eq!(body, b"abc");
     }
 
     #[test]
