@@ -30,6 +30,12 @@ pub fn assemble(launcher: &[u8], zip: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Whether `bytes` ends with the artifact trailer magic, i.e. is an assembled
+/// cram artifact rather than a pointer or other payload.
+pub fn looks_like_artifact(bytes: &[u8]) -> bool {
+    bytes.ends_with(TRAILER_MAGIC)
+}
+
 /// Locate `(offset, len)` of the appended ZIP within `reader`.
 pub fn locate_zip<R: Read + Seek>(reader: &mut R) -> Result<(u64, u64)> {
     let file_len = reader.seek(SeekFrom::End(0))?;

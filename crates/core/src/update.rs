@@ -5,19 +5,36 @@
 //! configured we fail closed rather than install an unverified binary.
 
 use crate::artifact;
+use crate::http::{HttpClient, NetHttpClient};
 use crate::manifest::Manifest;
+use crate::settings;
 use anyhow::{bail, Context, Result};
 use std::io::Cursor;
 use std::path::Path;
-use std::process::Command;
 
-pub fn run(self_path: &Path, manifest: &Manifest) -> Result<()> {
+/// Options for a single `update` invocation.
+#[derive(Debug, Clone, Default)]
+pub struct UpdateOptions {
+    /// The reference to resolve; `None` falls back to the install's settings.
+    pub reference: Option<settings::Ref>,
+    /// Skip authenticity (signature) checks. Integrity checks still run.
+    pub skip_signature: bool,
+}
+
+pub fn run(self_path: &Path, manifest: &Manifest, opts: &UpdateOptions) -> Result<()> {
     let spec = manifest
         .update
         .as_ref()
         .context("this app does not define an update source")?;
 
-    let bytes = fetch(&spec.base)?;
+    let reference = match &opts.reference {
+        Some(reference) => reference.clone(),
+        None => settings::load(&manifest.name)
+            .map(|settings| settings.reference())
+            .unwrap_or_default(),
+    };
+
+    let bytes = fetch_update(&spec.base, &reference)?;
 
     let mut cursor = Cursor::new(&bytes);
     let new_manifest =
@@ -46,9 +63,12 @@ pub fn run(self_path: &Path, manifest: &Manifest) -> Result<()> {
     crate::store::verify_payload(&zip_bytes, &entries)
         .context("update payload failed integrity checks")?;
 
-    // Authenticity: if the app pins a trusted key, a valid signature is required.
-    if let Some(public_key) = &spec.public_key {
-        verify_update_signature(public_key, &recomputed, &new_manifest)?;
+    // Authenticity: if the app pins a trusted key, a valid signature is required
+    // unless the caller explicitly opted out.
+    if !opts.skip_signature {
+        if let Some(public_key) = &spec.public_key {
+            verify_update_signature(public_key, &recomputed, &new_manifest)?;
+        }
     }
 
     replace(self_path, &bytes)?;
@@ -78,22 +98,40 @@ fn verify_update_signature(public_key: &str, fingerprint: &str, artifact: &Manif
     )
 }
 
+/// Fetch the artifact for `reference`, resolving a one-hop URL pointer when the
+/// base is served over HTTP(S).
+fn fetch_update(base: &str, reference: &settings::Ref) -> Result<Vec<u8>> {
+    if !is_http(base) {
+        return fetch(base);
+    }
+
+    let client = NetHttpClient::new()?;
+    let bytes = client.get(&reference.url(base))?;
+    if artifact::looks_like_artifact(&bytes) {
+        return Ok(bytes);
+    }
+
+    // A non-artifact body is a pointer to the real artifact URL.
+    let pointer = std::str::from_utf8(&bytes)
+        .context("update pointer is not valid UTF-8")?
+        .trim();
+    if pointer.is_empty() {
+        bail!(
+            "update source returned an empty pointer for {}",
+            reference.url(base)
+        );
+    }
+    client.get(pointer)
+}
+
+fn is_http(base: &str) -> bool {
+    base.starts_with("http://") || base.starts_with("https://")
+}
+
+/// Directly read a non-HTTP update source.
 fn fetch(url: &str) -> Result<Vec<u8>> {
     if let Some(path) = url.strip_prefix("file://") {
         return std::fs::read(path).with_context(|| format!("reading update from {path}"));
-    }
-    if url.starts_with("http://") || url.starts_with("https://") {
-        let output = Command::new("curl")
-            .args(["-fsSL", url])
-            .output()
-            .context("failed to run `curl` (required for http updates)")?;
-        if !output.status.success() {
-            bail!(
-                "curl failed for {url}: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-        return Ok(output.stdout);
     }
     std::fs::read(url).with_context(|| format!("reading update from {url}"))
 }
@@ -194,7 +232,7 @@ mod tests {
         std::fs::write(&src, &bytes).unwrap();
 
         let manifest = manifest_with_update(&format!("file://{}", src.display()));
-        run(&self_path, &manifest).unwrap();
+        run(&self_path, &manifest, &UpdateOptions::default()).unwrap();
 
         assert_eq!(std::fs::read(&self_path).unwrap(), bytes);
     }
@@ -206,7 +244,7 @@ mod tests {
         std::fs::write(&self_path, b"old").unwrap();
         let mut manifest = manifest_with_update("file:///nonexistent");
         manifest.update.as_mut().unwrap().public_key = Some("RWxxx".into());
-        assert!(run(&self_path, &manifest).is_err());
+        assert!(run(&self_path, &manifest, &UpdateOptions::default()).is_err());
     }
 
     fn write_key(dir: &Path) -> (std::path::PathBuf, String) {
@@ -241,7 +279,7 @@ mod tests {
 
         let mut installed = manifest_with_update(&format!("file://{}", src.display()));
         installed.update.as_mut().unwrap().public_key = Some(pk);
-        run(&self_path, &installed).unwrap();
+        run(&self_path, &installed, &UpdateOptions::default()).unwrap();
         assert_eq!(std::fs::read(&self_path).unwrap(), bytes);
     }
 
@@ -257,7 +295,7 @@ mod tests {
 
         let mut installed = manifest_with_update(&format!("file://{}", src.display()));
         installed.update.as_mut().unwrap().public_key = Some(pk);
-        assert!(run(&self_path, &installed).is_err());
+        assert!(run(&self_path, &installed, &UpdateOptions::default()).is_err());
     }
 
     #[test]
@@ -279,6 +317,91 @@ mod tests {
 
         let mut installed = manifest_with_update(&format!("file://{}", src.display()));
         installed.update.as_mut().unwrap().public_key = Some(pk);
-        assert!(run(&self_path, &installed).is_err());
+        assert!(run(&self_path, &installed, &UpdateOptions::default()).is_err());
+    }
+
+    #[test]
+    fn follows_pointer_chain_over_http() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+
+        let dir = tempfile::tempdir().unwrap();
+        let self_path = dir.path().join("demo");
+        std::fs::write(&self_path, b"old binary").unwrap();
+
+        let bytes = artifact_bytes(&manifest_with_update(""));
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let base = format!("http://127.0.0.1:{port}");
+        let pointer = format!("{base}/real");
+
+        // Serve /channels/stable -> pointer URL, then /real -> artifact bytes.
+        let artifact = bytes.clone();
+        let server = std::thread::spawn(move || {
+            let responses = [
+                ("/channels/stable".to_string(), pointer.into_bytes()),
+                ("/real".to_string(), artifact),
+            ];
+            for (path, body) in responses {
+                let (mut sock, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(sock.try_clone().unwrap());
+                let mut request = String::new();
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    request.push_str(&line);
+                }
+                assert!(request.starts_with(&format!("GET {path} ")), "{request}");
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+                sock.write_all(head.as_bytes()).unwrap();
+                sock.write_all(&body).unwrap();
+            }
+        });
+
+        let manifest = manifest_with_update(&base);
+        run(
+            &self_path,
+            &manifest,
+            &UpdateOptions {
+                reference: Some(crate::settings::Ref::Channel("stable".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        assert_eq!(std::fs::read(&self_path).unwrap(), bytes);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn skips_signature_only_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_path = dir.path().join("demo");
+        std::fs::write(&self_path, b"old binary").unwrap();
+
+        // An unsigned artifact with a pinned key must fail closed by default.
+        let bytes = artifact_bytes(&manifest_with_update(""));
+        let src = dir.path().join("demo-new");
+        std::fs::write(&src, &bytes).unwrap();
+
+        let mut installed = manifest_with_update(&format!("file://{}", src.display()));
+        installed.update.as_mut().unwrap().public_key = Some("RWxxx".into());
+        assert!(run(&self_path, &installed, &UpdateOptions::default()).is_err());
+        assert_eq!(std::fs::read(&self_path).unwrap(), b"old binary");
+
+        run(
+            &self_path,
+            &installed,
+            &UpdateOptions {
+                skip_signature: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&self_path).unwrap(), bytes);
     }
 }

@@ -2,7 +2,9 @@
 //! when run as a bare binary it reads its own artifact and executes the app.
 
 use anyhow::{bail, Context, Result};
-use cram_core::{artifact, gc, manifest::Manifest, mechanism, roots, store, update};
+use cram_core::{
+    artifact, gc, manifest::Manifest, mechanism, roots, store, update, update::UpdateOptions,
+};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::os::unix::process::CommandExt;
@@ -28,7 +30,7 @@ fn run() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&manifest)?);
             return Ok(());
         }
-        Some("update") => return update::run(&self_path, &manifest),
+        Some("update") => return update::run(&self_path, &manifest, &UpdateOptions::default()),
         Some("gc") => return run_gc(&manifest, &extra[1..]),
         Some("notices") => return print_member(&self_path, artifact::NOTICES_MEMBER),
         Some("sbom") => return print_member(&self_path, artifact::SBOM_MEMBER),
