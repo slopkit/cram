@@ -23,7 +23,7 @@ SBOM + notices; GitLab CI.
 - [x] Private XDG store extraction + Nix schema v10 store DB (`rusqlite`)
 - [x] `bwrap` -> `proot` mechanism ladder with per-path store binds
 - [x] Ref-graph/TTL GC with per-app roots + throttled background sweep
-- [x] `app update` (file:// / curl, atomic self-replace)
+- [x] `app update` (in-binary HTTPS, refs/pointers, atomic self-replace)
 - [x] minisign signing + fail-closed verification (`keygen`, `--sign`, `--pubkey`)
 - [x] CycloneDX SBOM + third-party notices embedded and emitted as sidecars
 - [x] Static musl `cram` CLI + launcher (`cargo zigbuild`) for hosts with no Nix
@@ -33,8 +33,8 @@ SBOM + notices; GitLab CI.
 - [x] devenv adapter (`cram build --devenv <dir>` resolves the profile)
 - [ ] Windows/WSL launcher (milestone 6)
 
-Environment overrides: `CRAM_DATA_HOME`, `CRAM_MECHANISM`,
-`CRAM_BWRAP`, `CRAM_PROOT`, `CRAM_DEBUG`,
+Environment overrides: `CRAM_DATA_HOME`, `CRAM_CHANNEL`, `CRAM_VERSION`,
+`CRAM_MECHANISM`, `CRAM_BWRAP`, `CRAM_PROOT`, `CRAM_DEBUG`,
 `CRAM_QUIET`.
 
 ## Usage
@@ -53,14 +53,18 @@ $ ./hello info          # embedded manifest
 $ ./hello notices       # embedded third-party notices
 $ ./hello sbom          # embedded CycloneDX SBOM
 $ ./hello gc --dry-run  # ref-graph + TTL GC
-$ ./hello update        # fetch + replace (when built with --update-url)
+$ ./hello update        # resolve the tracked ref + replace
+$ ./hello channel       # print the tracked ref
+$ ./hello channel beta  # track the beta channel
 $ cram verify ./hello
 $ cram inspect ./hello
 ```
 
 `build` also accepts `--update-url` (a `file://`, bare path, or `http(s)://`
 URL), `--gc-max-age-days`, `--sbom <path>` and `--notices <path>` (sidecar
-copies of the always-embedded files). On startup an app refreshes its GC root
+copies of the always-embedded files). An `http(s)://` URL is the update
+**base**: the runtime resolves the tracked ref beneath it. A `file://` URL or
+bare path names an artifact directly. On startup an app refreshes its GC root
 and, at most once per day, spawns a background sweep of orphaned paths older
 than its max age.
 
@@ -122,8 +126,8 @@ $ cram bump hello patch                     # 1.2.3 -> 1.2.4
 ```
 
 `cram bump <app> <major|minor|patch>` rewrites that app's `version` in place and
-prints the new version. Install settings live separately, in
-`$HOME/<app>/cram.json`.
+prints the new version. The install's tracked update ref lives separately, in
+`$HOME/<app>/cram.json` (see [Update refs](#update-refs)).
 
 ### Signing
 
@@ -140,6 +144,42 @@ hashes); each embedded NAR is also checked against its manifest hash on
 extraction, on `verify`, and before `update`. When `--sign` and `--update-url`
 are combined, the matching public key is pinned in the artifact and `update`
 fails closed on a missing or invalid signature.
+
+#### Update refs
+
+An installed app tracks which update it follows in `$HOME/<app>/cram.json`:
+
+```json
+{ "channel": "stable" }
+```
+
+or an exact version:
+
+```json
+{ "version": "1.2.3" }
+```
+
+`CRAM_CHANNEL` and `CRAM_VERSION` override the file at load time; a version
+wins over a channel, and a missing file means the `stable` channel. The artifact
+embeds the **base** `https://<domain>/.well-known/cram`. `app update` resolves
+the tracked ref beneath that base, fetching `<base>/channels/<name>` or
+`<base>/versions/<version>`. When the response is not itself an artifact, its
+trimmed body is treated as a one-line URL pointer to the real artifact and
+followed once. The runtime speaks HTTPS itself (rustls); there is no `curl`
+dependency, so the static runtime is ~3.4 MB.
+
+```console
+$ ./hello channel            # print the tracked ref (channel or version)
+$ ./hello channel beta       # pin the beta channel
+$ ./hello update             # update to the tracked ref
+$ ./hello update --channel beta
+$ ./hello update --version 1.2.3
+$ ./hello update --skip-signature
+```
+
+`--channel`/`--version` select and persist a ref before updating; each clears
+the other, so the last one wins. `--skip-signature` skips only the minisign
+authenticity check; the fingerprint and every NAR hash are still verified.
 
 ### SBOM and notices
 
