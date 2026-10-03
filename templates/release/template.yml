@@ -2,7 +2,7 @@ spec:
   inputs:
     stage:
       default: release
-      description: Pipeline stage for the release job
+      description: Pipeline stage for the release jobs
     config:
       default: cram.toml
       description: Path to the cram.toml build manifest
@@ -13,7 +13,7 @@ spec:
       description: Ref of slopkit/cram to build the tool from
     channel:
       default: stable
-      description: Channel pointer to move on release
+      description: Default channel pointer to move
     sign_key:
       default: ""
       description: Name of the CI variable holding the minisign secret (empty = unsigned)
@@ -22,8 +22,46 @@ spec:
       description: Project owning the update domain (empty = do not write pointers)
     website_token:
       default: ""
-      description: Name of the CI variable holding a token with write access to website_project
+      description: Name of the CI variable with write access to website_project
+    push_token:
+      default: ""
+      description: Name of the CI variable with write access to this project (for bump)
 ---
+.cram:clone-and-build:
+  tags: [nix]
+  script:
+    - set -euo pipefail
+    - export CRAM_SRC="$CI_PROJECT_DIR/.cram-src"
+    - export CRAM="$CRAM_SRC/target/x86_64-unknown-linux-musl/release/cram"
+    - export RUNTIME="$CRAM_SRC/target/x86_64-unknown-linux-musl/release/cram-runtime"
+    - git clone --depth 1 --branch "$[[ inputs.cram_ref ]]" "https://${CI_SERVER_HOST}/slopkit/cram.git" "$CRAM_SRC"
+    - (cd "$CRAM_SRC" && nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- build-static)
+
+# Write one channel pointer in the website repo and push it.
+.cram:write-pointer:
+  tags: [nix]
+  script:
+    - set -euo pipefail
+    - |
+      if [ -z "$[[ inputs.website_project ]]" ]; then
+        echo "website_project is required to write pointers"; exit 1
+      fi
+      name="$[[ inputs.website_token ]]"
+      TOKEN="${!name}"
+      : "${VERSION:?VERSION must be set}"
+      : "${CHANNEL:=$[[ inputs.channel ]]}"
+      URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/$[[ inputs.app ]]/${VERSION}/$[[ inputs.app ]]-linux-amd64"
+      curl -fsS -o /dev/null --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "$URL"
+      git clone "https://oauth2:${TOKEN}@${CI_SERVER_HOST}/$[[ inputs.website_project ]].git" "$CI_PROJECT_DIR/.website"
+      cd "$CI_PROJECT_DIR/.website"
+      mkdir -p .well-known/cram/channels .well-known/cram/versions
+      printf '%s' "$URL" > ".well-known/cram/versions/${VERSION}"
+      printf '%s' "$URL" > ".well-known/cram/channels/${CHANNEL}"
+      git add -A
+      git -c user.email="cram@${CI_SERVER_HOST}" -c user.name="cram release" \
+        commit -m "$[[ inputs.app ]] ${VERSION}: channels/${CHANNEL}"
+      git push origin HEAD:main
+
 cram:release:
   stage: $[[ inputs.stage ]]
   tags: [nix]
@@ -34,11 +72,7 @@ cram:release:
     - APP="$[[ inputs.app ]]"
     - VERSION="${CI_COMMIT_TAG##*-v}"
     - ARTIFACT="${APP}-linux-amd64"
-    - CRAM_SRC="$CI_PROJECT_DIR/.cram-src"
-    - CRAM="$CRAM_SRC/target/x86_64-unknown-linux-musl/release/cram"
-    - RUNTIME="$CRAM_SRC/target/x86_64-unknown-linux-musl/release/cram-runtime"
-    - git clone --depth 1 --branch "$[[ inputs.cram_ref ]]" "https://${CI_SERVER_HOST}/slopkit/cram.git" "$CRAM_SRC"
-    - (cd "$CRAM_SRC" && nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- build-static)
+    - !reference [.cram:clone-and-build, script]
     - nix-build "$CRAM_SRC/nix/mechanisms.nix" -A bwrap -o "$CI_PROJECT_DIR/.bwrap"
     - nix-build "$CRAM_SRC/nix/mechanisms.nix" -A proot -o "$CI_PROJECT_DIR/.proot"
     - |
@@ -57,20 +91,43 @@ cram:release:
       URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/${APP}/${VERSION}/${ARTIFACT}"
       curl --fail --show-error --retry 5 --retry-all-errors \
         --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file "$CI_PROJECT_DIR/$ARTIFACT" "$URL"
+    - export VERSION CHANNEL="$[[ inputs.channel ]]"
+    - !reference [.cram:write-pointer, script]
+
+cram:promote:
+  stage: $[[ inputs.stage ]]
+  tags: [nix]
+  rules:
+    - if: $CRAM_PROMOTE_VERSION
+      when: manual
+      allow_failure: true
+  script:
+    - set -euo pipefail
+    - export VERSION="${CRAM_PROMOTE_VERSION:?set CRAM_PROMOTE_VERSION to a published version}"
+    - export CHANNEL="${CRAM_PROMOTE_CHANNEL:-$[[ inputs.channel ]]}"
+    - !reference [.cram:write-pointer, script]
+
+cram:bump:
+  stage: $[[ inputs.stage ]]
+  tags: [nix]
+  rules:
+    - if: $CRAM_BUMP_PART
+      when: manual
+      allow_failure: true
+  script:
+    - set -euo pipefail
+    - APP="$[[ inputs.app ]]"
+    - PART="${CRAM_BUMP_PART:?set CRAM_BUMP_PART to major|minor|patch}"
+    - !reference [.cram:clone-and-build, script]
+    - OUT="$("$CRAM" bump --config "$[[ inputs.config ]]" "$APP" "$PART")"
+    - VERSION="$(printf '%s' "$OUT" | sed -n 's/.* -> //p')"
     - |
-      if [ -z "$[[ inputs.website_project ]]" ]; then
-        echo "no website_project configured; skipping pointer update"
-        exit 0
-      fi
-      name="$[[ inputs.website_token ]]"
+      name="$[[ inputs.push_token ]]"
       TOKEN="${!name}"
-      URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/${APP}/${VERSION}/${ARTIFACT}"
-      git clone "https://oauth2:${TOKEN}@${CI_SERVER_HOST}/$[[ inputs.website_project ]].git" "$CI_PROJECT_DIR/.website"
-      cd "$CI_PROJECT_DIR/.website"
-      mkdir -p .well-known/cram/channels .well-known/cram/versions
-      printf '%s' "$URL" > ".well-known/cram/versions/${VERSION}"
-      printf '%s' "$URL" > ".well-known/cram/channels/$[[ inputs.channel ]]"
-      git add -A
-      git -c user.email="cram@${CI_SERVER_HOST}" -c user.name="cram release" \
-        commit -m "${APP} ${VERSION}: channels/$[[ inputs.channel ]]"
-      git push origin HEAD:main
+      git config user.email "cram@${CI_SERVER_HOST}"
+      git config user.name "cram bump"
+      git add "$[[ inputs.config ]]"
+      git commit -m "[skip ci] ${APP} ${VERSION}"
+      git tag "${APP}-v${VERSION}"
+      git push "https://oauth2:${TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" HEAD:main
+      git push "https://oauth2:${TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "refs/tags/${APP}-v${VERSION}"
