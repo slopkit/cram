@@ -84,6 +84,9 @@ fn flag_value<'a>(iter: &mut std::slice::Iter<'a, String>, flag: &str) -> Result
     if value.starts_with('-') {
         bail!("{flag} requires a value");
     }
+    if value.is_empty() {
+        bail!("{flag} requires a non-empty value");
+    }
     Ok(value)
 }
 
@@ -412,6 +415,12 @@ mod tests {
         assert!(parse_update_args(&args(&["--channel", "--skip-signature"])).is_err());
         assert!(parse_update_args(&args(&["--version", "--skip-signature"])).is_err());
         assert!(parse_update_args(&args(&["--channel", "--version", "1.2.3"])).is_err());
+    }
+
+    #[test]
+    fn flag_value_cannot_be_empty() {
+        assert!(parse_update_args(&args(&["--channel", ""])).is_err());
+        assert!(parse_update_args(&args(&["--version", ""])).is_err());
     }
 
     #[test]

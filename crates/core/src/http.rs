@@ -25,12 +25,24 @@ const IO_TIMEOUT: Duration = Duration::from_secs(30);
 /// A real HTTP client: plain sockets for `http://`, rustls for `https://`.
 pub struct NetHttpClient {
     config: Arc<rustls::ClientConfig>,
+    /// When set, every request and every followed redirect must use `https`.
+    /// Callers derive this from the scheme of the embedded update base so an
+    /// `https` base cannot be downgraded to plain `http`.
+    require_https: bool,
 }
 
 impl NetHttpClient {
     pub fn new() -> Result<Self> {
+        Self::with_https_required(false)
+    }
+
+    /// Build a client. When `require_https` is set, the initial URL and every
+    /// redirect target must be `https`; a plain-`http` target is refused before
+    /// any connection is made.
+    pub fn with_https_required(require_https: bool) -> Result<Self> {
         Ok(Self {
             config: Arc::new(build_config()),
+            require_https,
         })
     }
 }
@@ -39,8 +51,23 @@ impl Default for NetHttpClient {
     fn default() -> Self {
         Self {
             config: Arc::new(build_config()),
+            require_https: false,
         }
     }
+}
+
+/// Enforce the scheme floor before a request is sent. A redirect is followed by
+/// re-entering the loop, so this also guards every redirect target.
+fn enforce_scheme(url: &str, require_https: bool) -> Result<()> {
+    if require_https && !is_https(url) {
+        bail!("refusing to fetch {url} over plain http: the update base is https");
+    }
+    Ok(())
+}
+
+fn is_https(url: &str) -> bool {
+    url.get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
 }
 
 fn build_config() -> rustls::ClientConfig {
@@ -55,6 +82,7 @@ impl HttpClient for NetHttpClient {
     fn get(&self, url: &str) -> Result<Vec<u8>> {
         let mut current = url.to_string();
         for redirects in 0..=MAX_REDIRECTS {
+            enforce_scheme(&current, self.require_https)?;
             let (status, location, body) = self.get_once(&current)?;
             if (300..400).contains(&status) {
                 if redirects == MAX_REDIRECTS {
@@ -441,6 +469,33 @@ mod tests {
         let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: identity\r\nContent-Length: 3\r\n";
         let (_status, _loc, body) = response_body(head, b"abcxx", "https://x").unwrap();
         assert_eq!(body, b"abc");
+    }
+
+    #[test]
+    fn https_requirement_refuses_plain_http() {
+        // The scheme floor is checked before connecting, so this is
+        // deterministic even though the port is not listening.
+        let client = NetHttpClient::with_https_required(true).unwrap();
+        let err = client.get("http://127.0.0.1:9/plain").unwrap_err();
+        assert!(err.to_string().contains("https"), "{err}");
+
+        // Without the floor, plain http is still allowed.
+        assert!(enforce_scheme("http://127.0.0.1:9/plain", false).is_ok());
+    }
+
+    #[test]
+    fn https_requirement_refuses_downgrade_redirect() {
+        // `get` re-checks the scheme after resolving each Location, so these
+        // calls exercise exactly the redirect guard.
+        let downgrade = resolve_location("https://x/a/b", "http://down.example/z").unwrap();
+        assert!(enforce_scheme(&downgrade, true).is_err());
+
+        let upgrade = resolve_location("https://x/a/b", "https://up.example/z").unwrap();
+        assert!(enforce_scheme(&upgrade, true).is_ok());
+
+        // A protocol-relative Location inherits the origin scheme.
+        let relative = resolve_location("https://x/a/b", "//cdn.example/z").unwrap();
+        assert!(enforce_scheme(&relative, true).is_ok());
     }
 
     #[test]

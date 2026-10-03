@@ -67,6 +67,10 @@ pub fn load(app: &str) -> Result<Settings> {
 /// Load settings for `app` from an explicit `home` directory, applying the
 /// `CRAM_CHANNEL` and `CRAM_VERSION` environment overrides. A missing file
 /// yields `Settings::default()`.
+///
+/// An environment override replaces the whole ref: applying `CRAM_CHANNEL`
+/// clears any file-pinned `version`, and vice versa, so `reference()` cannot
+/// let the file win over the environment.
 pub fn load_from(home: &Path, app: &str) -> Result<Settings> {
     let file = path_with(home, app);
     let mut settings = if file.exists() {
@@ -79,11 +83,13 @@ pub fn load_from(home: &Path, app: &str) -> Result<Settings> {
     if let Ok(channel) = std::env::var("CRAM_CHANNEL") {
         if !channel.is_empty() {
             settings.channel = Some(channel);
+            settings.version = None;
         }
     }
     if let Ok(version) = std::env::var("CRAM_VERSION") {
         if !version.is_empty() {
             settings.version = Some(version);
+            settings.channel = None;
         }
     }
 

@@ -108,7 +108,10 @@ fn fetch_update(base: &str, reference: &settings::Ref) -> Result<Vec<u8>> {
         return fetch(base);
     }
 
-    let client = NetHttpClient::new()?;
+    // An `https` base sets the scheme floor: neither the pointer nor any
+    // followed redirect may drop to plain `http`.
+    let require_https = is_https(base);
+    let client = NetHttpClient::with_https_required(require_https)?;
     let bytes = client.get(&reference.url(base))?;
     if artifact::looks_like_artifact(&bytes) {
         return Ok(bytes);
@@ -124,14 +127,31 @@ fn fetch_update(base: &str, reference: &settings::Ref) -> Result<Vec<u8>> {
             reference.url(base)
         );
     }
-    if !is_http(pointer) {
-        bail!("update source returned a non-http(s) pointer: `{pointer}`");
-    }
+    check_pointer(pointer, require_https)?;
     client.get(pointer)
 }
 
-fn is_http(base: &str) -> bool {
-    base.starts_with("http://") || base.starts_with("https://")
+/// Validate a pointer target: it must be HTTP(S), and must not downgrade below
+/// an `https` base.
+fn check_pointer(pointer: &str, require_https: bool) -> Result<()> {
+    if !is_http(pointer) {
+        bail!("update source returned a non-http(s) pointer: `{pointer}`");
+    }
+    if require_https && !is_https(pointer) {
+        bail!("update source returned an http pointer for an https base: `{pointer}`");
+    }
+    Ok(())
+}
+
+fn is_http(url: &str) -> bool {
+    url.get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
+        || is_https(url)
+}
+
+fn is_https(url: &str) -> bool {
+    url.get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
 }
 
 /// Directly read a non-HTTP update source.
@@ -170,7 +190,7 @@ fn replace(self_path: &Path, bytes: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
     use crate::manifest::{
-        BinarySpec, Compat, GcPolicy, Manifest, StoreSpec, UpdateSpec, SCHEMA_VERSION,
+        BinarySpec, Compat, GcPolicy, Manifest, PayloadEntry, StoreSpec, UpdateSpec, SCHEMA_VERSION,
     };
     use std::io::Write;
 
@@ -230,6 +250,26 @@ mod tests {
         writer
             .write_all(&manifest.to_json_bytes_pretty().unwrap())
             .unwrap();
+        let zip = writer.finish().unwrap().into_inner();
+        artifact::assemble(b"#!fake-launcher\n", &zip)
+    }
+
+    /// Build an artifact whose ZIP carries `manifest.json` plus one extra
+    /// member, so payload verification has something to inspect.
+    fn artifact_with_member(manifest: &Manifest, member: &str, bytes: &[u8]) -> Vec<u8> {
+        use zip::write::SimpleFileOptions;
+        use zip::CompressionMethod;
+        let cursor = std::io::Cursor::new(Vec::new());
+        let mut writer = zip::ZipWriter::new(cursor);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        writer
+            .start_file(artifact::MANIFEST_MEMBER, stored)
+            .unwrap();
+        writer
+            .write_all(&manifest.to_json_bytes_pretty().unwrap())
+            .unwrap();
+        writer.start_file(member, stored).unwrap();
+        writer.write_all(bytes).unwrap();
         let zip = writer.finish().unwrap().into_inner();
         artifact::assemble(b"#!fake-launcher\n", &zip)
     }
@@ -332,6 +372,76 @@ mod tests {
         let mut installed = manifest_with_update(&format!("file://{}", src.display()));
         installed.update.as_mut().unwrap().public_key = Some(pk);
         assert!(run(&self_path, &installed, &stable()).is_err());
+    }
+
+    #[test]
+    fn https_base_refuses_http_pointer() {
+        // The floor derived from an `https` base rejects a plain-http pointer.
+        assert!(check_pointer("http://cdn.example/demo", true).is_err());
+        assert!(check_pointer("https://cdn.example/demo", true).is_ok());
+        // An `http` base allows either scheme.
+        assert!(check_pointer("http://cdn.example/demo", false).is_ok());
+        // Non-http pointers are always rejected, and scheme checks are
+        // case-insensitive.
+        assert!(check_pointer("file:///tmp/demo", false).is_err());
+        assert!(check_pointer("HTTPS://cdn.example/demo", true).is_ok());
+    }
+
+    #[test]
+    fn skip_signature_still_rejects_bad_fingerprint() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_path = dir.path().join("demo");
+        std::fs::write(&self_path, b"old binary").unwrap();
+
+        // The embedded fingerprint does not cover the (empty) payload.
+        let mut manifest = manifest_with_update("");
+        manifest.fingerprint = "sha256:not-the-payload".into();
+        let bytes = artifact_bytes(&manifest);
+        let src = dir.path().join("demo-new");
+        std::fs::write(&src, &bytes).unwrap();
+
+        let installed = manifest_with_update(&format!("file://{}", src.display()));
+        let opts = UpdateOptions {
+            reference: Some(settings::Ref::Channel("stable".into())),
+            skip_signature: true,
+        };
+        assert!(run(&self_path, &installed, &opts).is_err());
+        assert_eq!(std::fs::read(&self_path).unwrap(), b"old binary");
+    }
+
+    #[test]
+    fn skip_signature_still_rejects_bad_nar() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_path = dir.path().join("demo");
+        std::fs::write(&self_path, b"old binary").unwrap();
+
+        let member = "payload/aaaa-demo.nar.zst";
+        let nar = b"a NAR that does not match its declared hash".to_vec();
+        let compressed = zstd::encode_all(&nar[..], 3).unwrap();
+
+        // A valid fingerprint over the declared (wrong) NAR hash, so only the
+        // NAR hash check stands between the bytes and replacement.
+        let mut manifest = manifest_with_update("");
+        manifest.payload = vec![PayloadEntry {
+            path: "/nix/store/aaaa-demo".into(),
+            nar_hash: "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+            nar_size: nar.len() as u64,
+            member: member.into(),
+            references: Vec::new(),
+        }];
+        manifest.fingerprint =
+            crate::manifest::fingerprint(&manifest.name, &manifest.version, &manifest.payload);
+        let bytes = artifact_with_member(&manifest, member, &compressed);
+        let src = dir.path().join("demo-new");
+        std::fs::write(&src, &bytes).unwrap();
+
+        let installed = manifest_with_update(&format!("file://{}", src.display()));
+        let opts = UpdateOptions {
+            reference: Some(settings::Ref::Channel("stable".into())),
+            skip_signature: true,
+        };
+        assert!(run(&self_path, &installed, &opts).is_err());
+        assert_eq!(std::fs::read(&self_path).unwrap(), b"old binary");
     }
 
     #[test]
