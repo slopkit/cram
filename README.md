@@ -81,6 +81,50 @@ $ cram build --devenv ./my-project --bin bin/mytool \
 
 `--flake` and `--devenv` are mutually exclusive.
 
+### cram.toml
+
+A repository build manifest describes every app to package, close to the devenv
+environments. `cram.toml` is parsed by the **CLI only**; the runtime never reads
+it.
+
+```toml
+[project]
+sign_key      = "CRAM_SIGN_KEY"        # CI file variable: minisign secret key
+website       = "slopkit/rig-website"  # GitLab project owning the app domain
+website_token = "CRAM_WEBSITE_TOKEN"   # CI variable: pipeline trigger token
+
+[[app]]
+name     = "rig-runtime"
+version  = "1.2.3"                     # per-app version (source of truth)
+domain   = "rig-runtime.slopkit.dev"   # one domain per app
+channels = ["stable", "beta"]          # channels this app maintains
+devenv   = "."                         # path to a devenv project
+bin      = "bin/rig-runtime"           # executable relative to the profile
+
+# optional keys
+# flake            = "nixpkgs#hello"   # alternative to `devenv`
+# process_manager  = ["devenv", "up"]
+# gc_max_age_days  = 30
+```
+
+`[[app]]` entries are independent; `devenv` and `flake` are mutually exclusive
+(mirrors `cram build`). `channels` MUST contain at least `stable`, and its first
+entry is the release channel a plain release moves. `domain` is the app's update
+host: the embedded update URL is the **base**
+`https://<domain>/.well-known/cram`, and resolving the ref (a channel or an exact
+version) is the runtime's job, so one artifact can be promoted across channels
+without rebuilding.
+
+```console
+$ cram build --config cram.toml            # build every app
+$ cram build --config cram.toml --app hello
+$ cram bump hello patch                     # 1.2.3 -> 1.2.4
+```
+
+`cram bump <app> <major|minor|patch>` rewrites that app's `version` in place and
+prints the new version. Install settings live separately, in
+`$HOME/<app>/cram.json`.
+
 ### Signing
 
 ```console
