@@ -39,6 +39,14 @@ enum Command {
         #[arg(long, default_value = "cram.pub")]
         public: PathBuf,
     },
+    /// Bump an app's version in cram.toml.
+    Bump {
+        #[arg(long, default_value = "cram.toml")]
+        config: PathBuf,
+        app: String,
+        /// major | minor | patch
+        part: String,
+    },
 }
 
 #[derive(Args)]
@@ -137,7 +145,42 @@ fn run() -> Result<()> {
             );
             Ok(())
         }
+        Command::Bump { config, app, part } => bump(&config, &app, &part),
     }
+}
+
+fn bump(path: &std::path::Path, app: &str, part: &str) -> Result<()> {
+    let cfg = config::load(path)?;
+    let current = &cfg
+        .apps
+        .iter()
+        .find(|a| a.name == app)
+        .with_context(|| format!("no app named `{app}`"))?
+        .version;
+    let mut it = current.split('.').map(|s| s.parse::<u64>());
+    let (mut maj, mut min, mut pat) = match (it.next(), it.next(), it.next()) {
+        (Some(Ok(a)), Some(Ok(b)), Some(Ok(c))) => (a, b, c),
+        _ => bail!("version `{current}` is not major.minor.patch"),
+    };
+    match part {
+        "major" => {
+            maj += 1;
+            min = 0;
+            pat = 0;
+        }
+        "minor" => {
+            min += 1;
+            pat = 0;
+        }
+        "patch" => {
+            pat += 1;
+        }
+        other => bail!("unknown part `{other}` (major|minor|patch)"),
+    }
+    let new = format!("{maj}.{min}.{pat}");
+    config::write_version(path, app, &new)?;
+    eprintln!("{app} {current} -> {new}");
+    Ok(())
 }
 
 fn verify(path: &std::path::Path, pubkeys: &[String]) -> Result<()> {
