@@ -86,27 +86,30 @@ impl App {
     }
 }
 
-/// Rewrite `version = "<old>"` for the named `[[app]]` in place.
+/// Rewrite the `version` value for the named `[[app]]` in place, preserving
+/// the document's formatting. Errors if no `[[app]]` is named `app`.
 pub fn write_version(path: &Path, app: &str, new_version: &str) -> Result<()> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let cfg: Config = toml::from_str(&text)?;
-    let target = cfg
-        .apps
-        .iter()
-        .find(|a| a.name == app)
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .with_context(|| format!("parsing {}", path.display()))?;
+    let apps = doc
+        .get_mut("app")
+        .and_then(|item| item.as_array_of_tables_mut())
+        .with_context(|| format!("{}: no [[app]] entries", path.display()))?;
+    let table = apps
+        .iter_mut()
+        .find(|t| t.get("name").and_then(|n| n.as_str()) == Some(app))
         .with_context(|| format!("no app named `{app}`"))?;
-    let old = format!("version = \"{}\"", target.version);
-    if !text.contains(&old) {
-        bail!("could not locate `{old}` to rewrite");
+    if table.get("version").and_then(|v| v.as_str()).is_none() {
+        bail!("app `{app}`: missing `version`");
     }
-    let new = format!("version = \"{new_version}\"");
-    // Replace only the first occurrence after the app's `name` line.
-    let name_line = format!("name = \"{app}\"");
-    let start = text.find(&name_line).context("app name line not found")?;
-    let (head, tail) = text.split_at(start);
-    let tail = tail.replacen(&old, &new, 1);
-    std::fs::write(path, format!("{head}{tail}"))?;
+    table["version"] = toml_edit::value(new_version);
+    if table.get("version").and_then(|v| v.as_str()) != Some(new_version) {
+        bail!("failed to update `version` for app `{app}`");
+    }
+    std::fs::write(path, doc.to_string())?;
     Ok(())
 }
 
@@ -163,5 +166,65 @@ bin = "bin/x"
         let err = load(&p).unwrap_err().to_string();
         assert!(err.contains("stable"), "{err}");
         assert!(err.contains("devenv"), "{err}");
+    }
+
+    const TWO_APPS: &str = r#"
+[[app]]
+name = "a"
+version = "1.0.0"
+domain = "a.example"
+channels = ["stable"]
+devenv = "."
+bin = "bin/a"
+
+[[app]]
+name = "b"
+version = "1.0.0"
+domain = "b.example"
+channels = ["stable"]
+devenv = "."
+bin = "bin/b"
+"#;
+
+    #[test]
+    fn write_version_bumps_only_named_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("cram.toml");
+        std::fs::write(&p, TWO_APPS).unwrap();
+        write_version(&p, "b", "2.0.0").unwrap();
+        let cfg = load(&p).unwrap();
+        assert_eq!(cfg.apps[0].version, "1.0.0");
+        assert_eq!(cfg.apps[1].version, "2.0.0");
+    }
+
+    #[test]
+    fn write_version_handles_version_before_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("cram.toml");
+        std::fs::write(
+            &p,
+            r#"
+[[app]]
+version = "0.1.0"
+name = "x"
+domain = "x.example"
+channels = ["stable"]
+devenv = "."
+bin = "bin/x"
+"#,
+        )
+        .unwrap();
+        write_version(&p, "x", "0.2.0").unwrap();
+        let cfg = load(&p).unwrap();
+        assert_eq!(cfg.apps[0].version, "0.2.0");
+    }
+
+    #[test]
+    fn write_version_errors_on_unknown_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("cram.toml");
+        std::fs::write(&p, TWO_APPS).unwrap();
+        let err = write_version(&p, "nope", "9.9.9").unwrap_err().to_string();
+        assert!(err.contains("nope"), "{err}");
     }
 }
