@@ -1,7 +1,0 @@
-[[app]]
-name = "demo"
-version = "0.1.1"
-domain = "cram-demo.slopkit.dev"
-channels = ["stable"]
-devenv = "."
-bin = "bin/demo"
