@@ -65,13 +65,23 @@ fn query_info(project: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Environment lines reported by `devenv info`, minus devenv plumbing and
-/// build-host paths that must not leak into the packed app.
+/// Parse the `# env` section of `devenv info`, minus devenv plumbing and
+/// build-host paths that must not leak into the packed app. Lines before the
+/// `# env` heading and after the next `# ` heading are ignored.
 pub fn parse_env(text: &str) -> BTreeMap<String, String> {
     const DENY: &[&str] = &["PATH", "PYTHONPATH", "NIX_PYTHONPATH", "dontAddPythonPath"];
     let mut env = BTreeMap::new();
+    let mut in_env = false;
     for line in text.lines() {
-        let Some(rest) = line.trim().strip_prefix("- ") else {
+        let trimmed = line.trim();
+        if let Some(heading) = trimmed.strip_prefix("# ") {
+            in_env = heading.trim() == "env";
+            continue;
+        }
+        if !in_env {
+            continue;
+        }
+        let Some(rest) = trimmed.strip_prefix("- ") else {
             continue;
         };
         let Some((key, value)) = rest.split_once(':') else {
@@ -119,21 +129,32 @@ Inputs:
     #[test]
     fn parses_app_env_and_skips_devenv_plumbing() {
         let sample = "\
+Inputs:
+├───nixpkgs: github:...
 # env
 - DEVENV_ROOT: /tmp/proj
 - DEVENV_PROFILE: /nix/store/x-profile
 - PATH: /tmp/proj/.devenv/profile/bin:/usr/bin
-- REPORT_GREETING: hello from devenv
 - PYTHONPATH: /nix/store/y-sitecustomize.py
+- NIX_PYTHONPATH: /nix/store/z-sitecustomize.py
+- dontAddPythonPath: true
+- REPORT_GREETING: hello from devenv
+- FOO: a:b
+# tasks
+- devenv:enterShell: Runs when entering the shell (/nix/store/...)
 ";
         let env = parse_env(sample);
         assert_eq!(
             env.get("REPORT_GREETING").map(String::as_str),
             Some("hello from devenv")
         );
+        assert_eq!(env.get("FOO").map(String::as_str), Some("a:b"));
         assert!(!env.contains_key("DEVENV_ROOT"));
         assert!(!env.contains_key("PATH"));
         assert!(!env.contains_key("PYTHONPATH"));
+        assert!(!env.contains_key("NIX_PYTHONPATH"));
+        assert!(!env.contains_key("dontAddPythonPath"));
+        assert!(!env.contains_key("devenv"));
     }
 
     #[test]
