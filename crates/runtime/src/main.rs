@@ -3,7 +3,12 @@
 
 use anyhow::{bail, Context, Result};
 use cram_core::{
-    artifact, gc, manifest::Manifest, mechanism, roots, store, update, update::UpdateOptions,
+    artifact, gc,
+    manifest::Manifest,
+    mechanism, roots,
+    settings::{self, Ref, Settings},
+    store, update,
+    update::UpdateOptions,
 };
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -30,7 +35,14 @@ fn run() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&manifest)?);
             return Ok(());
         }
-        Some("update") => return update::run(&self_path, &manifest, &UpdateOptions::default()),
+        Some("update") => {
+            let invocation = parse_update_args(&extra[1..])?;
+            if let Some(new_settings) = &invocation.settings {
+                settings::save(&manifest.name, new_settings)?;
+            }
+            return update::run(&self_path, &manifest, &invocation.options);
+        }
+        Some("channel") => return run_channel(&manifest, &extra[1..]),
         Some("gc") => return run_gc(&manifest, &extra[1..]),
         Some("notices") => return print_member(&self_path, artifact::NOTICES_MEMBER),
         Some("sbom") => return print_member(&self_path, artifact::SBOM_MEMBER),
@@ -55,6 +67,80 @@ fn run() -> Result<()> {
     let mut argv = vec![manifest.binary.path.clone()];
     argv.extend(extra);
     exec(&argv, &manifest, &mechanism)
+}
+
+/// The parsed `update` flags: options to run with and the ref to persist first.
+struct UpdateInvocation {
+    options: UpdateOptions,
+    settings: Option<Settings>,
+}
+
+/// Parse the arguments after `update`. `--channel` and `--version` each clear
+/// the other, so the last one wins and fully determines the persisted ref.
+fn parse_update_args(args: &[String]) -> Result<UpdateInvocation> {
+    let mut channel: Option<String> = None;
+    let mut version: Option<String> = None;
+    let mut skip_signature = false;
+
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--channel" => {
+                let value = iter.next().context("--channel requires a value")?;
+                channel = Some(value.clone());
+                version = None;
+            }
+            "--version" => {
+                let value = iter.next().context("--version requires a value")?;
+                version = Some(value.clone());
+                channel = None;
+            }
+            "--skip-signature" => skip_signature = true,
+            other => bail!("unknown update flag: {other}"),
+        }
+    }
+
+    let reference = match (channel.as_ref(), version.as_ref()) {
+        (_, Some(version)) => Some(Ref::Version(version.clone())),
+        (Some(channel), None) => Some(Ref::Channel(channel.clone())),
+        (None, None) => None,
+    };
+    let settings = if reference.is_some() {
+        Some(Settings { channel, version })
+    } else {
+        None
+    };
+
+    Ok(UpdateInvocation {
+        options: UpdateOptions {
+            reference,
+            skip_signature,
+        },
+        settings,
+    })
+}
+
+/// `app channel` prints the effective ref; `app channel <name>` pins a channel
+/// (clearing any version) first, then prints the effective ref.
+fn run_channel(manifest: &Manifest, args: &[String]) -> Result<()> {
+    if let Some(name) = args.first() {
+        settings::save(
+            &manifest.name,
+            &Settings {
+                channel: Some(name.clone()),
+                version: None,
+            },
+        )?;
+    }
+    let reference = settings::load(&manifest.name)?.reference();
+    println!("{}", reference_label(&reference));
+    Ok(())
+}
+
+fn reference_label(reference: &Ref) -> &str {
+    match reference {
+        Ref::Channel(name) | Ref::Version(name) => name,
+    }
 }
 
 /// Print an embedded ZIP member (notices, SBOM) to stdout.
@@ -214,4 +300,73 @@ fn build_env(manifest: &Manifest) -> BTreeMap<String, String> {
         env.insert(k.clone(), v.clone());
     }
     env
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn channel_flag_builds_reference_and_settings() {
+        let parsed = parse_update_args(&args(&["--channel", "beta"])).unwrap();
+        assert_eq!(parsed.options.reference, Some(Ref::Channel("beta".into())));
+        assert!(!parsed.options.skip_signature);
+        assert_eq!(
+            parsed.settings,
+            Some(Settings {
+                channel: Some("beta".into()),
+                version: None,
+            })
+        );
+    }
+
+    #[test]
+    fn last_ref_flag_wins_and_clears_the_other() {
+        let parsed =
+            parse_update_args(&args(&["--channel", "beta", "--version", "1.2.3"])).unwrap();
+        assert_eq!(parsed.options.reference, Some(Ref::Version("1.2.3".into())));
+        assert_eq!(
+            parsed.settings,
+            Some(Settings {
+                channel: None,
+                version: Some("1.2.3".into()),
+            })
+        );
+
+        let parsed =
+            parse_update_args(&args(&["--version", "1.2.3", "--channel", "beta"])).unwrap();
+        assert_eq!(parsed.options.reference, Some(Ref::Channel("beta".into())));
+        assert_eq!(
+            parsed.settings,
+            Some(Settings {
+                channel: Some("beta".into()),
+                version: None,
+            })
+        );
+    }
+
+    #[test]
+    fn skip_signature_alone_leaves_ref_to_settings() {
+        let parsed = parse_update_args(&args(&["--skip-signature"])).unwrap();
+        assert!(parsed.options.skip_signature);
+        assert_eq!(parsed.options.reference, None);
+        assert_eq!(parsed.settings, None);
+    }
+
+    #[test]
+    fn bad_update_flags_error() {
+        assert!(parse_update_args(&args(&["--channel"])).is_err());
+        assert!(parse_update_args(&args(&["--version"])).is_err());
+        assert!(parse_update_args(&args(&["--bogus"])).is_err());
+    }
+
+    #[test]
+    fn reference_label_is_the_name() {
+        assert_eq!(reference_label(&Ref::Channel("beta".into())), "beta");
+        assert_eq!(reference_label(&Ref::Version("1.2.3".into())), "1.2.3");
+    }
 }
