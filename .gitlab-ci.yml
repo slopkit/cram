@@ -23,11 +23,7 @@ check:
 build:
   stage: build
   script:
-    - nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- build-static
-    - mkdir -p dist
-    - cp target/x86_64-unknown-linux-musl/release/cram target/x86_64-unknown-linux-musl/release/cram-runtime dist/
-    - (cd dist && sha256sum cram cram-runtime > SHA256SUMS)
-    - (cd dist && tar -czf cram-linux-x86_64.tar.gz cram cram-runtime)
+    - nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- dist
   artifacts:
     name: "cram-$CI_COMMIT_SHORT_SHA"
     expire_in: 1 month

@@ -123,8 +123,9 @@ $ cargo zigbuild --release --locked --target x86_64-unknown-linux-musl \
 `zig` is used only as the C compiler/linker, so the `rusqlite`/`zstd` C
 dependencies cross-compile without a `musl-gcc` toolchain.
 
-CI publishes these plus `cram-linux-x86_64.tar.gz` and `SHA256SUMS` as job
-artifacts.
+The `dist` command runs `build-static` and packages `dist/` (`cram`,
+`cram-runtime`, `SHA256SUMS`, `cram-linux-x86_64.tar.gz`); CI publishes those as
+job artifacts.
 
 The artifact also embeds static `bwrap` and `proot` so it works where neither is
 installed. Build them with `nix-build nix/mechanisms.nix -A bwrap|proot`, then:
