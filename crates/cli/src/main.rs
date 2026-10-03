@@ -162,6 +162,9 @@ fn bump(path: &std::path::Path, app: &str, part: &str) -> Result<()> {
         (Some(Ok(a)), Some(Ok(b)), Some(Ok(c))) => (a, b, c),
         _ => bail!("version `{current}` is not major.minor.patch"),
     };
+    if it.next().is_some() {
+        bail!("version `{current}` has more than three components (major.minor.patch)");
+    }
     match part {
         "major" => {
             maj += 1;
