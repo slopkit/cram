@@ -3,6 +3,7 @@
 pub mod artifact;
 pub mod db;
 pub mod gc;
+pub mod http;
 pub mod manifest;
 pub mod mechanism;
 pub mod nix;

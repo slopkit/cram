@@ -29,8 +29,11 @@ nix-nar = "0.5"
 rusqlite = { version = "0.32", features = ["bundled"] }
 base64 = "0.22"
 minisign = "0.10"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
 
 [profile.release]
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true

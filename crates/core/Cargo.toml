@@ -17,6 +17,8 @@ nix-nar.workspace = true
 rusqlite.workspace = true
 base64.workspace = true
 minisign.workspace = true
+rustls.workspace = true
+webpki-roots.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
