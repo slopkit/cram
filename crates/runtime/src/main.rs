@@ -75,6 +75,18 @@ struct UpdateInvocation {
     settings: Option<Settings>,
 }
 
+/// Consume the value for `flag`. A `-`-prefixed token is the next flag, not a
+/// value, so it is reported as a missing value rather than swallowed.
+fn flag_value<'a>(iter: &mut std::slice::Iter<'a, String>, flag: &str) -> Result<&'a str> {
+    let value = iter
+        .next()
+        .with_context(|| format!("{flag} requires a value"))?;
+    if value.starts_with('-') {
+        bail!("{flag} requires a value");
+    }
+    Ok(value)
+}
+
 /// Parse the arguments after `update`. `--channel` and `--version` each clear
 /// the other, so the last one wins and fully determines the persisted ref.
 fn parse_update_args(args: &[String]) -> Result<UpdateInvocation> {
@@ -86,13 +98,13 @@ fn parse_update_args(args: &[String]) -> Result<UpdateInvocation> {
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--channel" => {
-                let value = iter.next().context("--channel requires a value")?;
-                channel = Some(value.clone());
+                let value = flag_value(&mut iter, "--channel")?;
+                channel = Some(value.to_string());
                 version = None;
             }
             "--version" => {
-                let value = iter.next().context("--version requires a value")?;
-                version = Some(value.clone());
+                let value = flag_value(&mut iter, "--version")?;
+                version = Some(value.to_string());
                 channel = None;
             }
             "--skip-signature" => skip_signature = true,
@@ -121,20 +133,51 @@ fn parse_update_args(args: &[String]) -> Result<UpdateInvocation> {
 }
 
 /// `app channel` prints the effective ref; `app channel <name>` pins a channel
-/// (clearing any version) first, then prints the effective ref.
+/// (clearing any version) first, then prints the saved name. A `-`-prefixed
+/// first argument is treated as an unknown flag, not a channel name.
 fn run_channel(manifest: &Manifest, args: &[String]) -> Result<()> {
-    if let Some(name) = args.first() {
-        settings::save(
-            &manifest.name,
-            &Settings {
-                channel: Some(name.clone()),
-                version: None,
-            },
-        )?;
+    match parse_channel_arg(args)? {
+        Some(name) => {
+            settings::save(
+                &manifest.name,
+                &Settings {
+                    channel: Some(name.to_string()),
+                    version: None,
+                },
+            )?;
+            println!("{name}");
+            note_env_override(name);
+        }
+        None => {
+            let reference = settings::load(&manifest.name)?.reference();
+            println!("{}", reference_label(&reference));
+        }
     }
-    let reference = settings::load(&manifest.name)?.reference();
-    println!("{}", reference_label(&reference));
     Ok(())
+}
+
+fn parse_channel_arg(args: &[String]) -> Result<Option<&str>> {
+    match args.first() {
+        None => Ok(None),
+        Some(name) if name.starts_with('-') => bail!("unknown channel flag: {name}"),
+        Some(name) => Ok(Some(name)),
+    }
+}
+
+/// Warn when an environment override means the app will not actually track the
+/// channel that was just saved.
+fn note_env_override(saved_channel: &str) {
+    if let Ok(version) = std::env::var("CRAM_VERSION") {
+        if !version.is_empty() {
+            eprintln!("cram: note: CRAM_VERSION={version} overrides the saved channel");
+            return;
+        }
+    }
+    if let Ok(channel) = std::env::var("CRAM_CHANNEL") {
+        if !channel.is_empty() && channel != saved_channel {
+            eprintln!("cram: note: CRAM_CHANNEL={channel} overrides the saved channel");
+        }
+    }
 }
 
 fn reference_label(reference: &Ref) -> &str {
@@ -362,6 +405,20 @@ mod tests {
         assert!(parse_update_args(&args(&["--channel"])).is_err());
         assert!(parse_update_args(&args(&["--version"])).is_err());
         assert!(parse_update_args(&args(&["--bogus"])).is_err());
+    }
+
+    #[test]
+    fn flag_value_cannot_be_another_flag() {
+        assert!(parse_update_args(&args(&["--channel", "--skip-signature"])).is_err());
+        assert!(parse_update_args(&args(&["--version", "--skip-signature"])).is_err());
+        assert!(parse_update_args(&args(&["--channel", "--version", "1.2.3"])).is_err());
+    }
+
+    #[test]
+    fn channel_arg_rejects_flags_and_accepts_names() {
+        assert_eq!(parse_channel_arg(&args(&[])).unwrap(), None);
+        assert_eq!(parse_channel_arg(&args(&["beta"])).unwrap(), Some("beta"));
+        assert!(parse_channel_arg(&args(&["--help"])).is_err());
     }
 
     #[test]
