@@ -4,3 +4,8 @@
 .devenv/
 .direnv/
 demo/target/
+
+# Protector generated state is committed (CI runs `protector sync --check`).
+# Only the disposable caches and per-run reports are ignored.
+/.protector/cache
+/.protector/reports

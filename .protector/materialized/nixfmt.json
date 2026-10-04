@@ -1,0 +1,14 @@
+{
+  "policies": [
+    {
+      "id": "nixfmt",
+      "locked": true,
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    }
+  ],
+  "requires": []
+}

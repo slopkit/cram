@@ -276,6 +276,21 @@ $ cargo test
 $ build-static          # static musl binaries
 ```
 
+### Protector
+
+Policy lives in `protector.stack.nix`: it pins the `slopkit/protector-rules`
+`rust` and `nix` packs, the backend adapters, and the `slopkit/protector` CLI.
+`devenv.yaml` imports the generated `./.protector`, whose `protector` wrapper
+resolves the pinned CLI, adapters, and engines from the Attic cache (nothing is
+built locally); `.gitlab-ci.yml` includes the `slopkit/protector/check`
+component, which runs the same gate in CI.
+
+```console
+$ protector check --gate local        # enforce the stack; overlaps are waived
+$ protector check --write-expect      # re-record the baseline after a fix
+$ protector sync                      # regenerate .protector/ after editing the stack
+```
+
 Without devenv, install `cargo-zigbuild` yourself. If your default toolchain is
 a broken `nightly`, run Cargo through rustup:
 

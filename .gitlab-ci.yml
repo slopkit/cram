@@ -3,6 +3,14 @@ stages:
   - build
   - release
 
+# The consumer imports the check component; the job runs in THIS repository:
+# download the published binary, sync the Execution Shell, enforce the stack.
+include:
+  - component: $CI_SERVER_FQDN/slopkit/protector/check@main
+    inputs:
+      stage: check
+      gate: ci
+
 default:
   tags:
     - nix

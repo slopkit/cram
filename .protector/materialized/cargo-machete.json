@@ -1,0 +1,14 @@
+{
+  "policies": [
+    {
+      "id": "unused-dependency",
+      "locked": true,
+      "scope": {
+        "kind": "global",
+        "unaudited": false
+      },
+      "value": {}
+    }
+  ],
+  "requires": []
+}

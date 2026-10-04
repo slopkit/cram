@@ -1,6 +1,11 @@
 { pkgs, ... }:
 
 {
+  # Protector comes from `imports: [./.protector]` in devenv.yaml: the
+  # generated shell exposes a `protector` wrapper that resolves the pinned CLI,
+  # adapters, and engines from the Attic cache. Run the local gate with
+  # `protector check --gate local`.
+
   # Rust toolchain + the musl std target come from rust-toolchain.toml.
   languages.rust = {
     enable = true;

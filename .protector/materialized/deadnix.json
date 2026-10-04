@@ -1,0 +1,32 @@
+{
+  "policies": [
+    {
+      "id": "unused-lambda-argument",
+      "locked": true,
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": "unused-lambda-pattern",
+      "locked": true,
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": "unused-let-binding",
+      "locked": true,
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    }
+  ],
+  "requires": []
+}

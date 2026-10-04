@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "kind": "engine",
+  "policy": "cargo-deny/bans",
+  "backend": "cargo-deny",
+  "subject": "Cargo.toml",
+  "scope": {
+    "kind": "global",
+    "hash": "31ddc5820b7ef132440cc11df6970093769f44fe99453425f77d628ae893e4f8",
+    "unaudited": false
+  },
+  "verdict": "unverified",
+  "tool": {
+    "name": "cargo-deny",
+    "version": "cargo-deny 0.20.2"
+  },
+  "config_hash": "b1217a78d46bed472abee14d5b8b292b4c86e11bb9f4dc5361a01b135d0aa3ef",
+  "created_at": "2026-10-04T12:20:22.554567521Z"
+}

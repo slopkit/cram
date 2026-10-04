@@ -1,3 +1,8 @@
+# The generated Execution Shell under ./.protector provides the `protector`
+# wrapper (CLI, adapters, and engines resolved from the Attic cache).
+imports:
+  - ./.protector/devenv.nix
+
 inputs:
   nixpkgs:
     url: github:cachix/devenv-nixpkgs/rolling

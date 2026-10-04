@@ -1,0 +1,14 @@
+{
+  "policies": [
+    {
+      "id": "rustfmt",
+      "locked": true,
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    }
+  ],
+  "requires": []
+}

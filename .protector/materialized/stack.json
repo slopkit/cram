@@ -1,0 +1,901 @@
+{
+  "policies": [
+    {
+      "id": {
+        "backend": "cargo-deny",
+        "id": "advisories"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "global",
+        "unaudited": false
+      },
+      "value": {
+        "ignore": []
+      }
+    },
+    {
+      "id": {
+        "backend": "cargo-deny",
+        "id": "bans"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "global",
+        "unaudited": false
+      },
+      "value": {
+        "allow": [],
+        "deny": []
+      }
+    },
+    {
+      "id": {
+        "backend": "cargo-deny",
+        "id": "licenses"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "global",
+        "unaudited": false
+      },
+      "value": {
+        "allow": [
+          "MIT",
+          "Apache-2.0",
+          "BSD-2-Clause",
+          "BSD-3-Clause",
+          "ISC",
+          "Unicode-3.0",
+          "MPL-2.0"
+        ]
+      }
+    },
+    {
+      "id": {
+        "backend": "cargo-machete",
+        "id": "unused-dependency"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "global",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "clippy",
+        "id": "clippy::approx_constant"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {
+        "level": "deny"
+      }
+    },
+    {
+      "id": {
+        "backend": "clippy",
+        "id": "clippy::bool_comparison"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {
+        "level": "deny"
+      }
+    },
+    {
+      "id": {
+        "backend": "clippy",
+        "id": "clippy::dbg_macro"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {
+        "level": "deny"
+      }
+    },
+    {
+      "id": {
+        "backend": "clippy",
+        "id": "clippy::let_and_return"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {
+        "level": "deny"
+      }
+    },
+    {
+      "id": {
+        "backend": "clippy",
+        "id": "clippy::needless_return"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {
+        "level": "deny"
+      }
+    },
+    {
+      "id": {
+        "backend": "clippy",
+        "id": "clippy::redundant_clone"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {
+        "level": "deny"
+      }
+    },
+    {
+      "id": {
+        "backend": "clippy",
+        "id": "clippy::todo"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {
+        "level": "deny"
+      }
+    },
+    {
+      "id": {
+        "backend": "clippy",
+        "id": "clippy::unnecessary_cast"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {
+        "level": "deny"
+      }
+    },
+    {
+      "id": {
+        "backend": "clippy",
+        "id": "unused_imports"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {
+        "level": "deny"
+      }
+    },
+    {
+      "id": {
+        "backend": "clippy",
+        "id": "unused_variables"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {
+        "level": "deny"
+      }
+    },
+    {
+      "id": {
+        "backend": "deadnix",
+        "id": "unused-lambda-argument"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "deadnix",
+        "id": "unused-lambda-pattern"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "deadnix",
+        "id": "unused-let-binding"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "nixfmt",
+        "id": "nixfmt"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "rustfmt",
+        "id": "rustfmt"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-rust",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/rust"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W00"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W01"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W02"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W03"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W04"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W05"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W06"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W07"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W08"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W10"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W11"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W12"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W14"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W17"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W18"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W19"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W20"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "W23"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "local",
+        "unaudited": false
+      },
+      "value": {}
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "disabled"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "global",
+        "unaudited": false
+      },
+      "value": []
+    },
+    {
+      "id": {
+        "backend": "statix",
+        "id": "ignore"
+      },
+      "locked": true,
+      "override_reason": null,
+      "provenance": [
+        {
+          "alias": "slopkit-nix",
+          "location": {
+            "repo": "gitlab:gitlab.techtailors.net/slopkit/protector-rules",
+            "subdir": "packs/nix"
+          }
+        }
+      ],
+      "scope": {
+        "kind": "global",
+        "unaudited": false
+      },
+      "value": [
+        ".direnv",
+        "result"
+      ]
+    }
+  ],
+  "requires": []
+}

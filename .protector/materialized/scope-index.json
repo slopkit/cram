@@ -1,0 +1,57 @@
+{
+  "scopes": {
+    "global:{}:false": {
+      "hash": "8c06b1d4e99ffcd5989c814ac668735829210577610941ba5aaeb06751c1251c",
+      "kind": "global",
+      "policies": [
+        "cargo-deny/advisories",
+        "cargo-deny/bans",
+        "cargo-deny/licenses",
+        "cargo-machete/unused-dependency",
+        "statix/disabled",
+        "statix/ignore"
+      ],
+      "unaudited": false
+    },
+    "local:{}:false": {
+      "hash": "018f069ae46b56e8fb266c40c7df6bc17796eb3ebd2a405b2b32b4208a715b51",
+      "kind": "local",
+      "policies": [
+        "clippy/clippy::approx_constant",
+        "clippy/clippy::bool_comparison",
+        "clippy/clippy::dbg_macro",
+        "clippy/clippy::let_and_return",
+        "clippy/clippy::needless_return",
+        "clippy/clippy::redundant_clone",
+        "clippy/clippy::todo",
+        "clippy/clippy::unnecessary_cast",
+        "clippy/unused_imports",
+        "clippy/unused_variables",
+        "deadnix/unused-lambda-argument",
+        "deadnix/unused-lambda-pattern",
+        "deadnix/unused-let-binding",
+        "nixfmt/nixfmt",
+        "rustfmt/rustfmt",
+        "statix/W00",
+        "statix/W01",
+        "statix/W02",
+        "statix/W03",
+        "statix/W04",
+        "statix/W05",
+        "statix/W06",
+        "statix/W07",
+        "statix/W08",
+        "statix/W10",
+        "statix/W11",
+        "statix/W12",
+        "statix/W14",
+        "statix/W17",
+        "statix/W18",
+        "statix/W19",
+        "statix/W20",
+        "statix/W23"
+      ],
+      "unaudited": false
+    }
+  }
+}
