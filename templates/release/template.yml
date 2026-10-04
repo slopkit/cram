@@ -27,13 +27,19 @@ spec:
       default: ""
       description: Name of the CI variable with write access to this project (for bump)
 ---
+# Clone cram at the pinned ref and build the static musl CLI + runtime. The
+# cargo cache lives on the runner's home volume (not the per-job project dir),
+# so re-releases reuse compiled dependencies instead of rebuilding them from
+# scratch on every tag.
 .cram:clone-and-build:
   tags: [nix]
   script:
     - set -euo pipefail
     - export CRAM_SRC="$CI_PROJECT_DIR/.cram-src"
-    - export CRAM="$CRAM_SRC/target/x86_64-unknown-linux-musl/release/cram"
-    - export RUNTIME="$CRAM_SRC/target/x86_64-unknown-linux-musl/release/cram-runtime"
+    - export CARGO_HOME="${CARGO_HOME:-$HOME/.cache/cram-cargo/home}"
+    - export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/cram-cargo}"
+    - export CRAM="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/cram"
+    - export RUNTIME="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/cram-runtime"
     - git clone --depth 1 --branch "$[[ inputs.cram_ref ]]" "https://${CI_SERVER_HOST}/slopkit/cram.git" "$CRAM_SRC"
     - (cd "$CRAM_SRC" && nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- build-static)
 
