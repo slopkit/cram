@@ -1,4 +1,5 @@
 stages:
+  - sync
   - check
   - build
   - release
@@ -10,6 +11,13 @@ include:
     inputs:
       stage: check
       gate: ci
+  - project: "slopkit/agency"
+    ref: "main"
+    file: "/templates/gitlab-ci/agentic.yml"
+    inputs:
+      node_image: "node:26"
+      agency_ref: "main"
+      agency_project: "slopkit/agency"
 
 default:
   tags:
@@ -24,13 +32,22 @@ default:
 variables:
   CARGO_TERM_COLOR: always
 
+# The daily agency schedule (kit:guardian-review) does not build the CLI.
 check:
   stage: check
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: always
   script:
     - nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- check
 
 build:
   stage: build
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: always
   script:
     - nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- dist
   artifacts:
