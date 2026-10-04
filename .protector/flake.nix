@@ -9,7 +9,7 @@
   inputs."nixfmt".url = "git+https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-nixfmt?rev=9da53cf3eed22bbc833cbaaf39d3367a3492b59f";
   inputs."rustfmt".url = "git+https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-rustfmt?rev=a8ab640e4412e9a6cb7ff4ac9d10b02547af87f3";
   inputs."statix".url = "git+https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-statix?rev=3f948594d1e1a632a38a8522e8e31cce090ddfe4";
-  inputs."protector".url = "git+https://gitlab.techtailors.net/slopkit/protector?rev=600141d2496ef58b88f357fcebf813ae27a47d38";
+  inputs."protector".url = "git+https://gitlab.techtailors.net/slopkit/protector?rev=1646a997022ef83c8af5fc8c3b14c50cbbd97558";
   inputs.nixpkgs.url = "github:cachix/devenv-nixpkgs/rolling";
   outputs = { self, nixpkgs, ... }@inputs: {
     packages = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: {

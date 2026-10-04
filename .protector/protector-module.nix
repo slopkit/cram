@@ -111,27 +111,4 @@ in {
       default = { };
     };
   };
-  config = lib.mkMerge [
-    (lib.mkIf config.protector.backends.cargo-deny.enable {
-      packages = [ pkgs.cargo-deny pkgs.cargo pkgs.rustc ];
-    })
-    (lib.mkIf config.protector.backends.cargo-machete.enable {
-      packages = [ pkgs.cargo-machete ];
-    })
-    (lib.mkIf config.protector.backends.clippy.enable {
-      packages = [ pkgs.clippy pkgs.cargo pkgs.rustc ];
-    })
-    (lib.mkIf config.protector.backends.deadnix.enable {
-      packages = [ pkgs.deadnix ];
-    })
-    (lib.mkIf config.protector.backends.nixfmt.enable {
-      packages = [ pkgs.nixfmt ];
-    })
-    (lib.mkIf config.protector.backends.rustfmt.enable {
-      packages = [ pkgs.rustfmt ];
-    })
-    (lib.mkIf config.protector.backends.statix.enable {
-      packages = [ pkgs.statix ];
-    })
-  ];
 }
