@@ -5,7 +5,8 @@
 .direnv/
 demo/target/
 
-# Protector generated state is committed (CI runs `protector sync --check`).
-# Only the disposable caches and per-run reports are ignored.
+# Committed: .protector/stack.nix, lock.nix, devenv.nix (shim), expect.nix, proofs/.
+# The rendered shell is realized into the Nix store and kept out of git.
+/.protector/build
 /.protector/cache
 /.protector/reports

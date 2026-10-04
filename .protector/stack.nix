@@ -17,7 +17,7 @@
   # The CLI the generated wrapper resolves. Published to Attic by Protector CI.
   protector = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector";
-    rev = "1646a997022ef83c8af5fc8c3b14c50cbbd97558";
+    rev = "3e85521ef4fa3bc6de408f268cdb474669f707d3";
   };
 
   backends.clippy = {
