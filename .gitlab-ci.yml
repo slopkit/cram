@@ -13,7 +13,8 @@ include:
       gate: ci
       # Pin the CLI to the rev named by .protector/flake.lock. The component's
       # default `latest` package predates ADR-0011 and reports false drift.
-      version: 38a48cfe92a006236a30caaf38ee30f7b0ee7428
+      # The registry publishes packages under the short SHA.
+      version: 38a48cfe
   - project: "slopkit/agency"
     ref: "main"
     file: "/templates/gitlab-ci/agentic.yml"
@@ -52,6 +53,10 @@ default:
 
 variables:
   CARGO_TERM_COLOR: always
+  NIX_CONFIG: |
+    experimental-features = nix-command flakes
+    substituters = https://cache.nixos.org https://cache.slopkit.dev/slopkit
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= slopkit:dfZ4b/kTj11uHKYX9P0rESOJe7xUdfWnwP/Kw9Jnvm4=
 
 # The daily agency schedule (kit:guardian-review) does not build the CLI.
 check:
