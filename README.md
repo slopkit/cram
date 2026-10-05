@@ -278,7 +278,7 @@ $ build-static          # static musl binaries
 
 ### Protector
 
-Policy lives in `protector.stack.nix`: it pins the `slopkit/protector-rules`
+Policy lives in `.protector/stack.nix`: it pins the `slopkit/protector-rules`
 `rust` and `nix` packs, the backend adapters, and the `slopkit/protector` CLI.
 `devenv.yaml` imports the generated `./.protector`, whose `protector` wrapper
 resolves the pinned CLI, adapters, and engines from the Attic cache (nothing is
