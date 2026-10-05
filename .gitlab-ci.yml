@@ -11,6 +11,9 @@ include:
     inputs:
       stage: check
       gate: ci
+      # Pin the CLI to the rev named by .protector/flake.lock. The component's
+      # default `latest` package predates ADR-0011 and reports false drift.
+      version: 38a48cfe92a006236a30caaf38ee30f7b0ee7428
   - project: "slopkit/agency"
     ref: "main"
     file: "/templates/gitlab-ci/agentic.yml"
@@ -28,6 +31,24 @@ default:
         - Cargo.lock
     paths:
       - target/
+  before_script:
+    # cram's root devenv now evaluates ./.protector/flake.nix, so Nix fetches
+    # the flake inputs (bundles + adapters) from this GitLab. Authenticate with
+    # the job token when cram and the pinned projects share a group. Write
+    # ~/.gitconfig directly: shell runners may have no `git` on PATH, and
+    # Nix's fetcher reads this file regardless.
+    - |
+      if [ -n "${CI_JOB_TOKEN:-}" ]; then
+        rule='[url "https://gitlab-ci-token:%s@%s/"]\n\tinsteadOf = https://%s/\n'
+        gitconfig="$CI_PROJECT_DIR/.git/protector-gitconfig"
+        printf "$rule" "$CI_JOB_TOKEN" "$CI_SERVER_HOST" "$CI_SERVER_HOST" > "$gitconfig"
+        [ -n "${HOME:-}" ] && printf "$rule" "$CI_JOB_TOKEN" "$CI_SERVER_HOST" \
+          "$CI_SERVER_HOST" >> "$HOME/.gitconfig"
+        export GIT_CONFIG_GLOBAL="$gitconfig"
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0="url.https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/.insteadOf"
+        export GIT_CONFIG_VALUE_0="https://${CI_SERVER_HOST}/"
+      fi
 
 variables:
   CARGO_TERM_COLOR: always
