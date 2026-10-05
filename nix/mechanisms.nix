@@ -6,7 +6,9 @@
 #
 # `proot` is built from the pinned Alpine static apk because nixpkgs' static
 # proot does not build under musl (talloc). This mirrors nix-portable.
-{ pkgs ? import <nixpkgs> {} }:
+{
+  pkgs ? import <nixpkgs> { },
+}:
 
 let
   prootApks = {
@@ -22,9 +24,11 @@ let
 
   proot = pkgs.runCommand "proot-static" { } ''
     mkdir -p $out/bin
-    tar -xf ${pkgs.fetchurl {
-      inherit (prootApks.${pkgs.stdenv.hostPlatform.system}) url sha256;
-    }} -C $out
+    tar -xf ${
+      pkgs.fetchurl {
+        inherit (prootApks.${pkgs.stdenv.hostPlatform.system}) url sha256;
+      }
+    } -C $out
     mv $out/usr/bin/proot.static $out/bin/proot
     chmod +x $out/bin/proot
   '';

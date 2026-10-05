@@ -1,11 +1,26 @@
-{ config, pkgs, lib, modulesPath, ... }:
+{ pkgs, modulesPath, ... }:
 
 let
   gui = pkgs.runCommand "cram-gui-artifacts" { } ''
     mkdir -p $out/bin
-    install -m0755 ${builtins.path { path = /tmp/gui-xterm; name = "gui-xterm"; }} $out/bin/gui-xterm
-    install -m0755 ${builtins.path { path = /tmp/gui-xeyes; name = "gui-xeyes"; }} $out/bin/gui-xeyes
-    install -m0755 ${builtins.path { path = /tmp/gui-xclock; name = "gui-xclock"; }} $out/bin/gui-xclock
+    install -m0755 ${
+      builtins.path {
+        path = /tmp/gui-xterm;
+        name = "gui-xterm";
+      }
+    } $out/bin/gui-xterm
+    install -m0755 ${
+      builtins.path {
+        path = /tmp/gui-xeyes;
+        name = "gui-xeyes";
+      }
+    } $out/bin/gui-xeyes
+    install -m0755 ${
+      builtins.path {
+        path = /tmp/gui-xclock;
+        name = "gui-xclock";
+      }
+    } $out/bin/gui-xclock
   '';
 in
 {
@@ -26,13 +41,19 @@ in
     useNixStoreImage = true;
     graphics = false;
     qemu.options = [
-      "-monitor" "unix:/tmp/cram-mon.sock,server,nowait"
-      "-vga" "std"
-      "-serial" "file:/tmp/cram-serial.log"
+      "-monitor"
+      "unix:/tmp/cram-mon.sock,server,nowait"
+      "-vga"
+      "std"
+      "-serial"
+      "file:/tmp/cram-serial.log"
     ];
   };
 
-  fonts.packages = [ pkgs.dejavu_fonts pkgs.xorg.fontmiscmisc ];
+  fonts.packages = [
+    pkgs.dejavu_fonts
+    pkgs.xorg.fontmiscmisc
+  ];
 
   services.xserver = {
     enable = true;
@@ -62,10 +83,16 @@ in
     isNormalUser = true;
     home = "/home/cram";
     createHome = true;
-    extraGroups = [ "video" "input" ];
+    extraGroups = [
+      "video"
+      "input"
+    ];
   };
 
   security.sudo.enable = true;
-  nix.settings.experimental-features = [ "nix-command" "flakes" ];
+  nix.settings.experimental-features = [
+    "nix-command"
+    "flakes"
+  ];
   system.stateVersion = "24.05";
 }

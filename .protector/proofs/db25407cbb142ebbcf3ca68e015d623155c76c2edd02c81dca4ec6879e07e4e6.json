@@ -1,12 +1,12 @@
 {
   "version": 2,
   "kind": "engine",
-  "policy": "cargo-deny/licenses",
+  "policy": "cargo-deny/bans",
   "backend": "cargo-deny",
   "subject": "Cargo.lock",
   "scope": {
     "kind": "global",
-    "hash": "a6a058390b92b765dd87fd637fbb6f2aa73afa3b053264008513690c976d16f9",
+    "hash": "f94e3c10fac724f2a26b1a5d59115d3c64dd8775a5bcb021322822fae2e73d57",
     "unaudited": false
   },
   "verdict": "pass",
@@ -14,6 +14,6 @@
     "name": "cargo-deny",
     "version": "cargo-deny 0.20.2"
   },
-  "config_hash": "b1217a78d46bed472abee14d5b8b292b4c86e11bb9f4dc5361a01b135d0aa3ef",
-  "created_at": "2026-10-05T13:33:46.008631977Z"
+  "config_hash": "1091a9f179892d42ea481df962614a563730847c6e9ff9e7cfa3c5f75d905908",
+  "created_at": "2026-10-05T13:37:05.124757453Z"
 }

@@ -17,7 +17,10 @@ in
   };
 
   # cargo-zigbuild ships its own zig (wrapped), so no musl-gcc is needed.
-  packages = [ pkgs.cargo-zigbuild pkgs.gnutar ];
+  packages = [
+    pkgs.cargo-zigbuild
+    pkgs.gnutar
+  ];
 
   scripts.build-static.exec = ''
     cargo zigbuild --release --locked \

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "kind": "engine",
+  "policy": "cargo-deny/unattributed",
+  "backend": "cargo-deny",
+  "subject": "Cargo.toml",
+  "scope": {
+    "kind": "local",
+    "hash": "7357ca9d2376bfed3cc758b79ba60448824380de41106b81245d3ca81c7e80e9",
+    "unaudited": false
+  },
+  "verdict": "warn",
+  "message": "found 3 duplicate entries for crate 'getrandom' (crate getrandom@0.2.17)",
+  "tool": {
+    "name": "cargo-deny",
+    "version": "cargo-deny 0.20.2"
+  },
+  "config_hash": "1091a9f179892d42ea481df962614a563730847c6e9ff9e7cfa3c5f75d905908",
+  "created_at": "2026-10-05T13:37:05.124790015Z"
+}
