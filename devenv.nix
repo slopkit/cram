@@ -1,10 +1,14 @@
+let
+  protector = builtins.getFlake (toString ./.protector);
+in
 { pkgs, ... }:
 
 {
-  # Protector comes from `imports: [./.protector]` in devenv.yaml: the
-  # generated shell exposes a `protector` wrapper that resolves the pinned CLI,
-  # adapters, and engines from the Attic cache. Run the local gate with
+  # The Policy Stack lives in Protector's own flake at ./.protector; import its
+  # shell module so the generated `protector` wrapper (pinned CLI, adapters,
+  # engines from the Attic cache) lands in this shell. Run the local gate with
   # `protector check --gate local`.
+  imports = [ protector.devenvModules.default ];
 
   # Rust toolchain + the musl std target come from rust-toolchain.toml.
   languages.rust = {

@@ -1,8 +1,5 @@
-# The generated Execution Shell under ./.protector provides the `protector`
-# wrapper (CLI, adapters, and engines resolved from the Attic cache).
-imports:
-  - ./.protector/devenv.nix
-
+# The Policy Stack lives in Protector's flake under ./.protector, imported by
+# devenv.nix through `builtins.getFlake`. Only repo inputs live here.
 inputs:
   nixpkgs:
     url: github:cachix/devenv-nixpkgs/rolling

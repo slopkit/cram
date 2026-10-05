@@ -5,8 +5,8 @@
 .direnv/
 demo/target/
 
-# Committed: .protector/stack.nix, lock.nix, devenv.nix (shim), expect.nix, proofs/.
-# The rendered shell is realized into the Nix store and kept out of git.
+# Committed: .protector/stack.nix, flake.nix, flake.lock, expect.nix, proofs/.
+# Generated adapter config, fetched bundles, and run reports stay out of git.
 /.protector/build
 /.protector/cache
 /.protector/reports
