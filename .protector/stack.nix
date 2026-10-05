@@ -17,35 +17,35 @@
   # The CLI the generated wrapper resolves. Published to Attic by Protector CI.
   protector = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector";
-    rev = "38a48cfe92a006236a30caaf38ee30f7b0ee7428";
+    rev = "934e999557bf3db82b53b6117f72303e44e28edc";
   };
 
   backends.clippy = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-clippy";
-    rev = "ef80f582fdc7af3f0df611c8ad0972435004a38a";
+    rev = "ea93ea2a91be7f8ba1826a25330e57ad4edce8b7";
   };
   backends.rustfmt = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-rustfmt";
-    rev = "a8ab640e4412e9a6cb7ff4ac9d10b02547af87f3";
+    rev = "f939969dbf78930417bbb09c19823ef555a6d225";
   };
   backends.cargo-deny = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-cargo-deny";
-    rev = "58aba5cc33188092f51f37279d21fd38a1d3bc19";
+    rev = "4481ecf9da1c81b092c43f0245583da283a789f9";
   };
   backends.cargo-machete = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-cargo-machete";
-    rev = "316014af6c86bbc848045004f7c30644a3113ddd";
+    rev = "59f571b990254b3e734bac13c5e75f97ca52ef85";
   };
   backends.nixfmt = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-nixfmt";
-    rev = "9da53cf3eed22bbc833cbaaf39d3367a3492b59f";
+    rev = "90aebd14233f59c663b7f9f420bbd84afe7fe090";
   };
   backends.statix = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-statix";
-    rev = "3f948594d1e1a632a38a8522e8e31cce090ddfe4";
+    rev = "fe226b6f2926e4c3f3dbb9409afae02412a25bd9";
   };
   backends.deadnix = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-deadnix";
-    rev = "fad8f281fadd39813a5229aebb8c0a8eac9b6434";
+    rev = "a62a580cd71a6670da3a0b989eccdc7531b550f1";
   };
 }

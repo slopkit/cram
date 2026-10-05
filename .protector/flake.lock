@@ -35,65 +35,176 @@
     },
     "cargo-deny": {
       "inputs": {
+        "crane": "crane",
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1791113014,
-        "narHash": "sha256-Z5dZrfrhrBuCBHC6v3bJCvEqYGV2XU/UD0XKwj0XG4g=",
-        "rev": "58aba5cc33188092f51f37279d21fd38a1d3bc19",
-        "revCount": 5,
+        "lastModified": 1791212867,
+        "narHash": "sha256-CV+ITEx4/ZgSl4M2pMsSasxpmAulVEwRE/e4zIEMsgs=",
+        "ref": "refs/heads/main",
+        "rev": "4481ecf9da1c81b092c43f0245583da283a789f9",
+        "revCount": 7,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-cargo-deny"
       },
       "original": {
-        "rev": "58aba5cc33188092f51f37279d21fd38a1d3bc19",
+        "rev": "4481ecf9da1c81b092c43f0245583da283a789f9",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-cargo-deny"
       }
     },
     "cargo-machete": {
       "inputs": {
+        "crane": "crane_2",
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1791113017,
-        "narHash": "sha256-Z5FXoScdhbSsuQwEMUcJMylKIy6DS1L2KsPZRxRlRSs=",
-        "rev": "316014af6c86bbc848045004f7c30644a3113ddd",
-        "revCount": 4,
+        "lastModified": 1791212853,
+        "narHash": "sha256-XwjzvTkm//MeXJqiqOQs8l24TqW7HrgVaNNuAbpX5w0=",
+        "ref": "refs/heads/main",
+        "rev": "59f571b990254b3e734bac13c5e75f97ca52ef85",
+        "revCount": 6,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-cargo-machete"
       },
       "original": {
-        "rev": "316014af6c86bbc848045004f7c30644a3113ddd",
+        "rev": "59f571b990254b3e734bac13c5e75f97ca52ef85",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-cargo-machete"
       }
     },
     "clippy": {
       "inputs": {
+        "crane": "crane_3",
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1791113021,
-        "narHash": "sha256-J6d5DWSA0NfY+ExIoQ9GzyB+dLiFadZFlWh0L5YSxOw=",
-        "rev": "ef80f582fdc7af3f0df611c8ad0972435004a38a",
-        "revCount": 4,
+        "lastModified": 1791212788,
+        "narHash": "sha256-omT+3zA4Mq9cxhtFaqUnI8Efnh5vryZMo+m0X/enqHw=",
+        "ref": "refs/heads/main",
+        "rev": "ea93ea2a91be7f8ba1826a25330e57ad4edce8b7",
+        "revCount": 6,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-clippy"
       },
       "original": {
-        "rev": "ef80f582fdc7af3f0df611c8ad0972435004a38a",
+        "rev": "ea93ea2a91be7f8ba1826a25330e57ad4edce8b7",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-clippy"
       }
     },
     "crane": {
+      "locked": {
+        "lastModified": 1790899423,
+        "narHash": "sha256-THGtz65UGJU+sonZidRboyCMk+9DclpMF7pwL4uDV4M=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "47b6b27ed9a3a9181415e4367d0c30ab2a0e0250",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "crane_2": {
+      "locked": {
+        "lastModified": 1790899423,
+        "narHash": "sha256-THGtz65UGJU+sonZidRboyCMk+9DclpMF7pwL4uDV4M=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "47b6b27ed9a3a9181415e4367d0c30ab2a0e0250",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "crane_3": {
+      "locked": {
+        "lastModified": 1790899423,
+        "narHash": "sha256-THGtz65UGJU+sonZidRboyCMk+9DclpMF7pwL4uDV4M=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "47b6b27ed9a3a9181415e4367d0c30ab2a0e0250",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "crane_4": {
+      "locked": {
+        "lastModified": 1790899423,
+        "narHash": "sha256-THGtz65UGJU+sonZidRboyCMk+9DclpMF7pwL4uDV4M=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "47b6b27ed9a3a9181415e4367d0c30ab2a0e0250",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "crane_5": {
+      "locked": {
+        "lastModified": 1790899423,
+        "narHash": "sha256-THGtz65UGJU+sonZidRboyCMk+9DclpMF7pwL4uDV4M=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "47b6b27ed9a3a9181415e4367d0c30ab2a0e0250",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "crane_6": {
+      "locked": {
+        "lastModified": 1790899423,
+        "narHash": "sha256-THGtz65UGJU+sonZidRboyCMk+9DclpMF7pwL4uDV4M=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "47b6b27ed9a3a9181415e4367d0c30ab2a0e0250",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "crane_7": {
+      "locked": {
+        "lastModified": 1790899423,
+        "narHash": "sha256-THGtz65UGJU+sonZidRboyCMk+9DclpMF7pwL4uDV4M=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "47b6b27ed9a3a9181415e4367d0c30ab2a0e0250",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "crane_8": {
       "locked": {
         "lastModified": 1790899423,
         "narHash": "sha256-THGtz65UGJU+sonZidRboyCMk+9DclpMF7pwL4uDV4M=",
@@ -127,20 +238,22 @@
     },
     "deadnix": {
       "inputs": {
+        "crane": "crane_4",
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1791113030,
-        "narHash": "sha256-Nekw8SfdNvAIGYKRXCM/nnurqBqBeitgYVM1iro98vM=",
-        "rev": "fad8f281fadd39813a5229aebb8c0a8eac9b6434",
-        "revCount": 4,
+        "lastModified": 1791212831,
+        "narHash": "sha256-uaZFQbMF14jju0gLxlk+ecvdpgRVJi3+/hR+C0AwZN0=",
+        "ref": "refs/heads/main",
+        "rev": "a62a580cd71a6670da3a0b989eccdc7531b550f1",
+        "revCount": 6,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-deadnix"
       },
       "original": {
-        "rev": "fad8f281fadd39813a5229aebb8c0a8eac9b6434",
+        "rev": "a62a580cd71a6670da3a0b989eccdc7531b550f1",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-deadnix"
       }
@@ -321,20 +434,22 @@
     },
     "nixfmt": {
       "inputs": {
+        "crane": "crane_5",
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1791113051,
-        "narHash": "sha256-Do7iottU35ek/bSbsi8gs9/wnStsVv4xo93GGVw5LJs=",
-        "rev": "9da53cf3eed22bbc833cbaaf39d3367a3492b59f",
-        "revCount": 4,
+        "lastModified": 1791213101,
+        "narHash": "sha256-W7oukU8p4SrlpTAaryZJPceZNbXu717e3rmULEqvf0E=",
+        "ref": "refs/heads/main",
+        "rev": "90aebd14233f59c663b7f9f420bbd84afe7fe090",
+        "revCount": 6,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-nixfmt"
       },
       "original": {
-        "rev": "9da53cf3eed22bbc833cbaaf39d3367a3492b59f",
+        "rev": "90aebd14233f59c663b7f9f420bbd84afe7fe090",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-nixfmt"
       }
@@ -377,21 +492,22 @@
     },
     "protector": {
       "inputs": {
-        "crane": "crane",
+        "crane": "crane_6",
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1791207039,
-        "narHash": "sha256-aZzATp4xyfJOOk/OtnV2FnsCyQ0sN0+Rojk44jY5hqY=",
-        "rev": "38a48cfe92a006236a30caaf38ee30f7b0ee7428",
-        "revCount": 170,
+        "lastModified": 1791211805,
+        "narHash": "sha256-MjkVAlZOcpctnZSYJXXda2LopZ9qHTRPOTBrG6ZDbno=",
+        "ref": "refs/heads/main",
+        "rev": "934e999557bf3db82b53b6117f72303e44e28edc",
+        "revCount": 226,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector"
       },
       "original": {
-        "rev": "38a48cfe92a006236a30caaf38ee30f7b0ee7428",
+        "rev": "934e999557bf3db82b53b6117f72303e44e28edc",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector"
       }
@@ -407,7 +523,8 @@
         "nixpkgs": "nixpkgs",
         "protector": "protector",
         "rustfmt": "rustfmt",
-        "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules": "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules",
+        "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-nix": "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-nix",
+        "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-rust": "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-rust",
         "statix": "statix"
       }
     },
@@ -434,25 +551,27 @@
     },
     "rustfmt": {
       "inputs": {
+        "crane": "crane_7",
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1791113059,
-        "narHash": "sha256-MCyu0YvzmOHCPid+kxEqdRU9xM0ojGQEknyWg0AFBQg=",
-        "rev": "a8ab640e4412e9a6cb7ff4ac9d10b02547af87f3",
-        "revCount": 4,
+        "lastModified": 1791212845,
+        "narHash": "sha256-EAK9GkyihTgQR1eIvc29BS/CaQBwPqchchGZxQy9yfg=",
+        "ref": "refs/heads/main",
+        "rev": "f939969dbf78930417bbb09c19823ef555a6d225",
+        "revCount": 6,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-rustfmt"
       },
       "original": {
-        "rev": "a8ab640e4412e9a6cb7ff4ac9d10b02547af87f3",
+        "rev": "f939969dbf78930417bbb09c19823ef555a6d225",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-rustfmt"
       }
     },
-    "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules": {
+    "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-nix": {
       "flake": false,
       "locked": {
         "lastModified": 1791054026,
@@ -468,22 +587,41 @@
         "url": "https://gitlab.techtailors.net/slopkit/protector-rules"
       }
     },
+    "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-rust": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1791187839,
+        "narHash": "sha256-oxmXWZ38H3ZLg2VbrnU8QRSeN0gzshhu9jM8sQMtB3U=",
+        "ref": "refs/heads/main",
+        "rev": "af9f6c75b2b396f36718973d9156c2d3717f8103",
+        "revCount": 5,
+        "type": "git",
+        "url": "https://gitlab.techtailors.net/slopkit/protector-rules"
+      },
+      "original": {
+        "rev": "af9f6c75b2b396f36718973d9156c2d3717f8103",
+        "type": "git",
+        "url": "https://gitlab.techtailors.net/slopkit/protector-rules"
+      }
+    },
     "statix": {
       "inputs": {
+        "crane": "crane_8",
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1791113061,
-        "narHash": "sha256-NtGgF08f0dMNsh/UxBpx20QZcVblCrZDmWWqC7v6Wn8=",
-        "rev": "3f948594d1e1a632a38a8522e8e31cce090ddfe4",
-        "revCount": 4,
+        "lastModified": 1791212836,
+        "narHash": "sha256-cLS4vRaN+uozrdakZSmY5u/XfMytpbuUfKbPVgP7sE0=",
+        "ref": "refs/heads/main",
+        "rev": "fe226b6f2926e4c3f3dbb9409afae02412a25bd9",
+        "revCount": 6,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-statix"
       },
       "original": {
-        "rev": "3f948594d1e1a632a38a8522e8e31cce090ddfe4",
+        "rev": "fe226b6f2926e4c3f3dbb9409afae02412a25bd9",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-statix"
       }
