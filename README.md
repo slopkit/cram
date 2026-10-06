@@ -227,6 +227,29 @@ $ curl -LO https://gitlab.techtailors.net/slopkit/cram/-/packages/generic/cram/l
 On the default branch the binaries are published under both the commit SHA and
 `latest`; a tag publishes under its version.
 
+#### Nix substitution
+
+The flake outputs are cached in Attic, so a consumer substitutes the built store
+paths instead of compiling. Add the cache to Nix:
+
+```ini
+# nix.conf
+substituters = https://cache.nixos.org https://cache.slopkit.dev/slopkit
+trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= slopkit:dfZ4b/kTj11uHKYX9P0rESOJe7xUdfWnwP/Kw9Jnvm4=
+```
+
+Or pass the substituter per command. Building `#cram` from the repo then fetches
+the binaries rather than building them:
+
+```console
+$ nix build \
+    --option substituters https://cache.slopkit.dev/slopkit \
+    --option trusted-public-keys slopkit:dfZ4b/kTj11uHKYX9P0rESOJe7xUdfWnwP/Kw9Jnvm4= \
+    "git+https://gitlab.techtailors.net/slopkit/cram#cram"
+```
+
+The artifact downloaded from the registry needs no substituter.
+
 Customer repos get the same treatment for their own app through the
 `slopkit/cram/release` component: on the default branch a `cram:cache` job
 realizes the app's flake output and pushes its closure to Attic, so tag releases
