@@ -27,21 +27,23 @@ spec:
       default: ""
       description: Name of the CI variable with write access to this project (for bump)
 ---
-# Clone cram at the pinned ref and build the static musl CLI + runtime. The
-# cargo cache lives on the runner's home volume (not the per-job project dir),
-# so re-releases reuse compiled dependencies instead of rebuilding them from
-# scratch on every tag.
-.cram:clone-and-build:
+# Fetch the static musl CLI, runtime, and mechanisms from the cram flake at the
+# pinned ref. Cram's own CI pushes these outputs to the SlopKit Attic cache, so
+# every release substitutes the built binaries instead of recompiling the musl
+# graph. The `flake.lock` committed in cram pins the derivation hashes.
+.cram:fetch-tool:
   tags: [nix]
   script:
     - set -euo pipefail
     - export CRAM_SRC="$CI_PROJECT_DIR/.cram-src"
-    - export CARGO_HOME="${CARGO_HOME:-$HOME/.cache/cram-cargo/home}"
-    - export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/cram-cargo}"
-    - export CRAM="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/cram"
-    - export RUNTIME="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/cram-runtime"
     - git clone --depth 1 --branch "$[[ inputs.cram_ref ]]" "https://${CI_SERVER_HOST}/slopkit/cram.git" "$CRAM_SRC"
-    - (cd "$CRAM_SRC" && nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- build-static)
+    - export CRAM_OUT="$(nix --extra-experimental-features 'nix-command flakes' build "$CRAM_SRC#cram" --no-link --print-out-paths)"
+    - export BWRAP_OUT="$(nix --extra-experimental-features 'nix-command flakes' build "$CRAM_SRC#bwrap" --no-link --print-out-paths)"
+    - export PROOT_OUT="$(nix --extra-experimental-features 'nix-command flakes' build "$CRAM_SRC#proot" --no-link --print-out-paths)"
+    - export CRAM="$CRAM_OUT/bin/cram"
+    - export RUNTIME="$CRAM_OUT/bin/cram-runtime"
+    - export CRAM_BWRAP="$BWRAP_OUT/bin/bwrap"
+    - export CRAM_PROOT="$PROOT_OUT/bin/proot"
 
 # Write one channel pointer in the website repo and push it.
 .cram:write-pointer:
@@ -78,9 +80,7 @@ cram:release:
     - APP="$[[ inputs.app ]]"
     - VERSION="${CI_COMMIT_TAG##*-v}"
     - ARTIFACT="${APP}-linux-amd64"
-    - !reference [.cram:clone-and-build, script]
-    - nix-build "$CRAM_SRC/nix/mechanisms.nix" -A bwrap -o "$CI_PROJECT_DIR/.bwrap"
-    - nix-build "$CRAM_SRC/nix/mechanisms.nix" -A proot -o "$CI_PROJECT_DIR/.proot"
+    - !reference [.cram:fetch-tool, script]
     - |
       SIGN=()
       if [ -n "$[[ inputs.sign_key ]]" ]; then
@@ -90,8 +90,8 @@ cram:release:
       nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#devenv -c \
         "$CRAM" build --config "$[[ inputs.config ]]" --app "$APP" \
         --runtime "$RUNTIME" \
-        --bwrap "$CI_PROJECT_DIR/.bwrap/bin/bwrap" \
-        --proot "$CI_PROJECT_DIR/.proot/bin/proot" \
+        --bwrap "$CRAM_BWRAP" \
+        --proot "$CRAM_PROOT" \
         "${SIGN[@]}" -o "$CI_PROJECT_DIR/$ARTIFACT"
     - |
       URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/${APP}/${VERSION}/${ARTIFACT}"
@@ -124,7 +124,7 @@ cram:bump:
     - set -euo pipefail
     - APP="$[[ inputs.app ]]"
     - PART="${CRAM_BUMP_PART:?set CRAM_BUMP_PART to major|minor|patch}"
-    - !reference [.cram:clone-and-build, script]
+    - !reference [.cram:fetch-tool, script]
     - OUT="$("$CRAM" bump --config "$[[ inputs.config ]]" "$APP" "$PART" 2>&1)"
     - VERSION="$(printf '%s' "$OUT" | sed -n 's/.* -> //p')"
     - test -n "$VERSION" || { echo "bump could not read the new version from $OUT"; exit 1; }

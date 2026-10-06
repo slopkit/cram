@@ -211,8 +211,16 @@ The `dist` command runs `build-static` and packages `dist/` (`cram`,
 `cram-runtime`, `SHA256SUMS`, `cram-linux-x86_64.tar.gz`); CI publishes those as
 job artifacts.
 
+The repository is also a Nix flake. `nix build .#cram` builds the static musl
+`cram` and `cram-runtime`, and `.#bwrap` / `.#proot` the mechanisms — all fully
+static, so they run without a store or dynamic loader. Cram's CI pushes the
+`default` suite (cram + runtime + bwrap + proot) to the SlopKit Attic cache, and
+the `slopkit/cram/release` component substitutes it instead of compiling cram on
+every consumer tag.
+
 The artifact also embeds static `bwrap` and `proot` so it works where neither is
-installed. Build them with `nix-build nix/mechanisms.nix -A bwrap|proot`, then:
+installed. Build them with `nix-build nix/mechanisms.nix -A bwrap|proot` (or
+`nix build .#bwrap .#proot`), then:
 
 ```console
 $ cram build --flake nixpkgs#hello --bin bin/hello --name hello --version 1.0.0 \
@@ -235,7 +243,9 @@ no bwrap/proot, asserting the private store extraction + proot bind path works.
 
 `.gitlab-ci.yml` runs `cargo fmt`, `clippy -D warnings`, `test`, a release
 build, and the static musl launcher build on `rust:latest`; the toolchain is
-pinned in `rust-toolchain.toml` and dependencies in `Cargo.lock`.
+pinned in `rust-toolchain.toml` and dependencies in `Cargo.lock`. On the default
+branch and on tags it also pushes the flake's `default` suite to the SlopKit
+Attic cache.
 
 ### GC
 

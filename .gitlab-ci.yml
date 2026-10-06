@@ -2,6 +2,7 @@ stages:
   - sync
   - check
   - build
+  - publish
   - release
 
 # The consumer imports the check component; the job runs in THIS repository:
@@ -63,6 +64,33 @@ build:
     expire_in: 1 month
     paths:
       - dist/
+
+# Build the static suite and push its closure to the SlopKit Attic cache, so
+# the release component in consumer repos substitutes instead of compiling.
+# Same cache, server, key, and masked group token as slopkit/protector.
+attic:push:
+  stage: publish
+  needs:
+    - job: build
+  tags: [nix]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  script:
+    - |
+      set -eu
+      token="$(printenv ATTIC_TOKEN || true)"
+      test -n "$token" || { echo "missing ATTIC_TOKEN" >&2; exit 2; }
+      out="$(nix --extra-experimental-features 'nix-command flakes' build \
+        --no-link --print-out-paths .#packages.x86_64-linux.default)"
+      echo "built $out"
+      export XDG_CONFIG_HOME="$CI_PROJECT_DIR/.attic"; mkdir -p "$XDG_CONFIG_HOME"
+      nix --extra-experimental-features 'nix-command flakes' run nixpkgs#attic-client -- \
+        login slopkit https://cache.slopkit.dev "$token"
+      nix --extra-experimental-features 'nix-command flakes' run nixpkgs#attic-client -- \
+        push slopkit "$out"
 
 # Publishing a release on a semver tag publishes the CI/CD Catalog component
 # (templates/release) at that version.

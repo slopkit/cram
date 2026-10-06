@@ -1,0 +1,116 @@
+{
+  description = "cram — pack a flake output into a single self-extracting binary";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    crane.url = "github:ipetkov/crane";
+  };
+
+  outputs =
+    {
+      self,
+      nixpkgs,
+      crane,
+    }:
+    let
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+
+      mkPackages =
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          # Fully static musl binaries: the CLI runs on the release runner, the
+          # runtime is embedded in every artifact and must start where no store
+          # or dynamic loader exists.
+          staticPkgs = pkgs.pkgsStatic;
+          craneLib = crane.mkLib staticPkgs;
+
+          # Rust sources plus the manifests. Everything else (flake.nix, CI,
+          # docs) is excluded so unrelated changes do not invalidate the build.
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              (pkgs.lib.fileset.fileFilter (f: f.hasExt "rs") ./.)
+              (pkgs.lib.fileset.fileFilter (f: f.name == "Cargo.toml" || f.name == "Cargo.lock") ./.)
+            ];
+          };
+
+          commonArgs = {
+            pname = "cram";
+            version = "0.1.0";
+            inherit src;
+            doCheck = false;
+          };
+
+          cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+
+          # A virtual workspace: `cargo build` builds every member, and crane's
+          # install hook places each bin (cram, cram-runtime) under $out/bin.
+          cram = craneLib.buildPackage (
+            commonArgs
+            // {
+              inherit cargoArtifacts;
+              meta = {
+                description = "Pack a flake output into a single self-extracting binary";
+                license = pkgs.lib.licenses.asl20;
+                mainProgram = "cram";
+                platforms = systems;
+              };
+            }
+          );
+
+          mechanisms = import ./nix/mechanisms.nix { pkgs = staticPkgs; };
+
+          # The publish unit: one derivation whose closure is the CLI, the
+          # runtime, and both mechanisms, so a single `attic push` seeds the
+          # cache with everything a release needs.
+          suite = pkgs.buildEnv {
+            name = "cram-suite-${commonArgs.version}";
+            paths = [
+              cram
+              mechanisms.bwrap
+              mechanisms.proot
+            ];
+            meta = {
+              description = "cram CLI, runtime, bwrap, and proot";
+              license = pkgs.lib.licenses.asl20;
+              platforms = systems;
+            };
+          };
+        in
+        {
+          inherit cram;
+          inherit (mechanisms) bwrap proot;
+          default = suite;
+        };
+    in
+    {
+      packages = nixpkgs.lib.genAttrs systems mkPackages;
+
+      apps = nixpkgs.lib.genAttrs systems (system: {
+        default = {
+          type = "app";
+          program = "${self.packages.${system}.cram}/bin/cram";
+          meta.description = "Run the cram CLI";
+        };
+      });
+
+      devShells = nixpkgs.lib.genAttrs systems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+        in
+        {
+          default = pkgs.mkShell {
+            packages = with pkgs; [
+              cargo
+              rustc
+            ];
+          };
+        }
+      );
+    };
+}
