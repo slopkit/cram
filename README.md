@@ -207,16 +207,25 @@ $ cargo zigbuild --release --locked --target x86_64-unknown-linux-musl \
 `zig` is used only as the C compiler/linker, so the `rusqlite`/`zstd` C
 dependencies cross-compile without a `musl-gcc` toolchain.
 
-The `dist` command runs `build-static` and packages `dist/` (`cram`,
-`cram-runtime`, `SHA256SUMS`, `cram-linux-x86_64.tar.gz`); CI publishes those as
-job artifacts.
+The `dist` devenv command runs `build-static` and packages `dist/` for local
+use; it needs `zig`.
 
-The repository is also a Nix flake. `nix build .#cram` builds the static musl
-`cram` and `cram-runtime`, and `.#bwrap` / `.#proot` the mechanisms — all fully
-static, so they run without a store or dynamic loader. Cram's CI pushes the
-`default` suite (cram + runtime + bwrap + proot) to the SlopKit Attic cache, and
-the `slopkit/cram/release` component substitutes it instead of compiling cram on
-every consumer tag.
+The repository is also a Nix flake, and that is what CI and consumers use.
+`nix build .#cram` builds the static musl `cram` and `cram-runtime`, `.#bwrap` /
+`.#proot` the mechanisms, and `.#default` bundles all four. CI does a single
+`nix build .#default`, then exports `dist/` (`cram`, `cram-runtime`, `bwrap`,
+`proot`, `SHA256SUMS`, `cram-linux-x86_64.tar.gz`) and caches the store paths in
+the SlopKit Attic cache. So a consumer can either `nix build` the flake
+(substituting from Attic) or download the binaries directly from the package
+registry:
+
+```console
+$ nix build .#cram           # or: import the flake and let Attic substitute
+$ curl -LO https://gitlab.techtailors.net/slopkit/cram/-/packages/generic/cram/latest/cram
+```
+
+On the default branch the binaries are published under both the commit SHA and
+`latest`; a tag publishes under its version.
 
 The artifact also embeds static `bwrap` and `proot` so it works where neither is
 installed. Build them with `nix-build nix/mechanisms.nix -A bwrap|proot` (or
@@ -241,11 +250,11 @@ no bwrap/proot, asserting the private store extraction + proot bind path works.
 
 ### CI
 
-`.gitlab-ci.yml` runs `cargo fmt`, `clippy -D warnings`, `test`, a release
-build, and the static musl launcher build on `rust:latest`; the toolchain is
-pinned in `rust-toolchain.toml` and dependencies in `Cargo.lock`. On the default
-branch and on tags it also pushes the flake's `default` suite to the SlopKit
-Attic cache.
+`.gitlab-ci.yml` runs the full check (`cargo fmt`, `clippy -D warnings`, `test`)
+through devenv, then builds the flake's `default` suite with a single `nix
+build`. On the default branch and on tags it also publishes the binaries to the
+`cram` package registry and pushes the suite's store paths to the SlopKit Attic
+cache, so consumers substitute instead of compiling.
 
 ### GC
 

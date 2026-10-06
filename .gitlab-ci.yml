@@ -2,7 +2,6 @@ stages:
   - sync
   - check
   - build
-  - publish
   - release
 
 # The consumer imports the check component; the job runs in THIS repository:
@@ -51,6 +50,10 @@ check:
   script:
     - nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- check
 
+# The flake is the single build. One `nix build` produces the static suite;
+# from that one result this job exports the directly-downloadable binaries and
+# caches the store paths in Attic for flake consumers. Nothing is compiled
+# twice. Publishing runs only on the default branch and tags.
 build:
   stage: build
   rules:
@@ -58,39 +61,53 @@ build:
       when: never
     - when: always
   script:
-    - nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- dist
+    - |
+      set -eu
+      nixb() { nix --extra-experimental-features 'nix-command flakes' "$@"; }
+      suite="$(nixb build .#default --no-link --print-out-paths)"
+      echo "suite: $suite"
+      export suite
+      # The shell runner has no tar/sha256sum on PATH.
+      nixb shell nixpkgs#coreutils nixpkgs#gnutar -c bash -c '
+        set -eu
+        mkdir -p dist
+        cp "$suite"/bin/cram "$suite"/bin/cram-runtime \
+           "$suite"/bin/bwrap "$suite"/bin/proot dist/
+        ( cd dist && sha256sum cram cram-runtime bwrap proot > SHA256SUMS )
+        ( cd dist && tar -czf cram-linux-x86_64.tar.gz \
+            cram cram-runtime bwrap proot )
+      '
+      if [ "${CI_COMMIT_BRANCH:-}" != "${CI_DEFAULT_BRANCH:-}" ] && [ -z "${CI_COMMIT_TAG:-}" ]; then
+        echo "not a release ref; binaries built, publish skipped"
+        exit 0
+      fi
+      base="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cram"
+      upload() {
+        ver="$1"
+        for f in cram cram-runtime bwrap proot SHA256SUMS cram-linux-x86_64.tar.gz; do
+          echo "publishing cram/${ver}/${f}"
+          curl --fail --silent --show-error --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+            --upload-file "dist/$f" "${base}/${ver}/${f}"
+        done
+      }
+      upload "${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}"
+      if [ -z "${CI_COMMIT_TAG:-}" ]; then
+        for f in cram cram-runtime bwrap proot SHA256SUMS cram-linux-x86_64.tar.gz; do
+          curl --silent --show-error --output /dev/null --request DELETE \
+            --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "${base}/latest/${f}" || true
+        done
+        upload latest
+      fi
+      token="$(printenv ATTIC_TOKEN || true)"
+      test -n "$token" || { echo "missing ATTIC_TOKEN" >&2; exit 2; }
+      export XDG_CONFIG_HOME="$CI_PROJECT_DIR/.attic"; mkdir -p "$XDG_CONFIG_HOME"
+      nixb run nixpkgs#attic-client -- login slopkit https://cache.slopkit.dev "$token"
+      nixb run nixpkgs#attic-client -- push slopkit "$suite"
   artifacts:
     name: "cram-$CI_COMMIT_SHORT_SHA"
     expire_in: 1 month
     paths:
       - dist/
-
-# Build the static suite and push its closure to the SlopKit Attic cache, so
-# the release component in consumer repos substitutes instead of compiling.
-# Same cache, server, key, and masked group token as slopkit/protector.
-attic:push:
-  stage: publish
-  needs:
-    - job: build
-  tags: [nix]
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-      when: never
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG
-  script:
-    - |
-      set -eu
-      token="$(printenv ATTIC_TOKEN || true)"
-      test -n "$token" || { echo "missing ATTIC_TOKEN" >&2; exit 2; }
-      out="$(nix --extra-experimental-features 'nix-command flakes' build \
-        --no-link --print-out-paths .#packages.x86_64-linux.default)"
-      echo "built $out"
-      export XDG_CONFIG_HOME="$CI_PROJECT_DIR/.attic"; mkdir -p "$XDG_CONFIG_HOME"
-      nix --extra-experimental-features 'nix-command flakes' run nixpkgs#attic-client -- \
-        login slopkit https://cache.slopkit.dev "$token"
-      nix --extra-experimental-features 'nix-command flakes' run nixpkgs#attic-client -- \
-        push slopkit "$out"
 
 # Publishing a release on a semver tag publishes the CI/CD Catalog component
 # (templates/release) at that version.
