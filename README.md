@@ -227,6 +227,11 @@ $ curl -LO https://gitlab.techtailors.net/slopkit/cram/-/packages/generic/cram/l
 On the default branch the binaries are published under both the commit SHA and
 `latest`; a tag publishes under its version.
 
+Customer repos get the same treatment for their own app through the
+`slopkit/cram/release` component: on the default branch a `cram:cache` job
+realizes the app's flake output and pushes its closure to Attic, so tag releases
+substitute the app instead of compiling it.
+
 The artifact also embeds static `bwrap` and `proot` so it works where neither is
 installed. Build them with `nix-build nix/mechanisms.nix -A bwrap|proot` (or
 `nix build .#bwrap .#proot`), then:

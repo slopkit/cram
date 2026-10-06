@@ -45,6 +45,40 @@ spec:
     - export CRAM_BWRAP="$BWRAP_OUT/bin/bwrap"
     - export CRAM_PROOT="$PROOT_OUT/bin/proot"
 
+# On the default branch, realize the app's flake output and push its closure to
+# Attic, so tag releases substitute the app instead of recompiling it. Apps
+# declared with `devenv` (no flake) are skipped.
+cram:cache:
+  stage: $[[ inputs.stage ]]
+  tags: [nix]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - |
+      set -euo pipefail
+      APP="$[[ inputs.app ]]"
+      CONFIG="$[[ inputs.config ]]"
+      installable="$(nix --extra-experimental-features 'nix-command flakes' eval --impure --raw --expr '
+        let
+          cfg = builtins.fromTOML (builtins.readFile ./'"$CONFIG"');
+          match = builtins.filter (a: a.name == "'"$APP"'") cfg.app;
+        in
+          if match == [ ] then "" else ((builtins.head match).flake or "")
+      ')"
+      if [ -z "$installable" ]; then
+        echo "app $APP has no flake in $CONFIG; nothing to cache"
+        exit 0
+      fi
+      token="$(printenv ATTIC_TOKEN || true)"
+      test -n "$token" || { echo "missing ATTIC_TOKEN" >&2; exit 2; }
+      out="$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths "$installable")"
+      echo "realized $installable -> $out"
+      export XDG_CONFIG_HOME="$CI_PROJECT_DIR/.attic"; mkdir -p "$XDG_CONFIG_HOME"
+      nix --extra-experimental-features 'nix-command flakes' run nixpkgs#attic-client -- \
+        login slopkit https://cache.slopkit.dev "$token"
+      nix --extra-experimental-features 'nix-command flakes' run nixpkgs#attic-client -- \
+        push slopkit "$out"
+
 # Write one channel pointer in the website repo and push it.
 .cram:write-pointer:
   tags: [nix]
