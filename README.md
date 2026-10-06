@@ -227,10 +227,11 @@ $ curl -LO https://gitlab.techtailors.net/slopkit/cram/-/packages/generic/cram/l
 On the default branch the binaries are published under both the commit SHA and
 `latest`; a tag publishes under its version.
 
-#### Nix substitution
+#### Building or installing an app through Nix
 
-The flake outputs are cached in Attic, so a consumer substitutes the built store
-paths instead of compiling. Add the cache to Nix:
+Every `cram.toml` app points at a flake output (for example `flake = ".#gawk"`),
+and that output is an ordinary Nix package. Add the SlopKit Attic cache so Nix
+substitutes it instead of compiling:
 
 ```ini
 # nix.conf
@@ -238,22 +239,22 @@ substituters = https://cache.nixos.org https://cache.slopkit.dev/slopkit
 trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= slopkit:dfZ4b/kTj11uHKYX9P0rESOJe7xUdfWnwP/Kw9Jnvm4=
 ```
 
-Or pass the substituter per command. Building `#cram` from the repo then fetches
-the binaries rather than building them:
+The `slopkit/cram/release` component caches that output on the default branch
+(`cram:cache`), so a tag release, or any Nix user, builds or installs the app
+without recompiling it:
 
 ```console
 $ nix build \
     --option substituters https://cache.slopkit.dev/slopkit \
     --option trusted-public-keys slopkit:dfZ4b/kTj11uHKYX9P0rESOJe7xUdfWnwP/Kw9Jnvm4= \
-    "git+https://gitlab.techtailors.net/slopkit/cram#cram"
+    "git+https://gitlab.techtailors.net/slopkit/gawk#gawk"
+
+$ nix profile install "git+https://gitlab.techtailors.net/slopkit/gawk#gawk"
 ```
 
-The artifact downloaded from the registry needs no substituter.
-
-Customer repos get the same treatment for their own app through the
-`slopkit/cram/release` component: on the default branch a `cram:cache` job
-realizes the app's flake output and pushes its closure to Attic, so tag releases
-substitute the app instead of compiling it.
+That is the same store closure `cram build` embeds, so the app runs identically
+whether installed through Nix or run from the cram artifact. Cram itself is
+consumed the same way with `#cram`.
 
 The artifact also embeds static `bwrap` and `proot` so it works where neither is
 installed. Build them with `nix-build nix/mechanisms.nix -A bwrap|proot` (or
