@@ -6,7 +6,7 @@
   "subject": "Cargo.toml",
   "scope": {
     "kind": "local",
-    "hash": "7357ca9d2376bfed3cc758b79ba60448824380de41106b81245d3ca81c7e80e9",
+    "hash": "dd55e49311938d30794773d51f1418fd46590ddb5cbd124ebd6e92e220ec6f97",
     "unaudited": false
   },
   "verdict": "warn",
@@ -15,6 +15,6 @@
     "name": "cargo-deny",
     "version": "cargo-deny 0.20.2"
   },
-  "config_hash": "1091a9f179892d42ea481df962614a563730847c6e9ff9e7cfa3c5f75d905908",
-  "created_at": "2026-10-05T15:15:57.485785485Z"
+  "config_hash": "e785e92d2d50f2c16e4b72ebdba14db24abdaccef61740793b57f7055a7084a7",
+  "created_at": "2026-10-07T11:32:45.295837167Z"
 }
