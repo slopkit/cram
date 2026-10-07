@@ -16,7 +16,7 @@
   bundles.slopkit-gitlab = {
     repo = "gitlab:gitlab.techtailors.net/slopkit/protector-rules";
     subdir = "packs/gitlab";
-    pin = "=0.1.3";
+    pin = "=0.1.4";
   };
 
   # The CLI the generated wrapper resolves. Published to Attic by Protector CI.

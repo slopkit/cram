@@ -49,7 +49,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-gitlab = {
-      url = "git+https://gitlab.techtailors.net/slopkit/protector-rules?rev=7c0aec766b091dae0413ff50181a4441f14ec7ba";
+      url = "git+https://gitlab.techtailors.net/slopkit/protector-rules?rev=d3e83395033b90add893587ec564997ff7c28637";
       flake = false;
     };
     slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-nix = {

@@ -402,7 +402,6 @@
       "locked": {
         "lastModified": 1791371802,
         "narHash": "sha256-qbJlSXAJD8ZIWCxD+bdY5SQCQvoGXzpM+FXjP1ab/e8=",
-        "ref": "refs/heads/main",
         "rev": "725ec1f4b3640c9bbf61d46132d5516e27af662a",
         "revCount": 2,
         "type": "git",
@@ -547,7 +546,6 @@
       "locked": {
         "lastModified": 1791369984,
         "narHash": "sha256-NX85j+jtqo+NlN+oun+nWmzKu/nrQA/NbrmVr7YwwFc=",
-        "ref": "refs/heads/main",
         "rev": "540841b1c31f9de49eaa2fc2df5af5ff42e7235b",
         "revCount": 296,
         "type": "git",
@@ -630,7 +628,6 @@
       "locked": {
         "lastModified": 1791371866,
         "narHash": "sha256-tIVhBJY787lfg6niHPCT6hWp8mN2Z3/oBNr1tXzTBqo=",
-        "ref": "refs/heads/main",
         "rev": "590ac89bb295d4fa9e6905bd069ba20bd3b2191e",
         "revCount": 2,
         "type": "git",
@@ -645,16 +642,15 @@
     "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-gitlab": {
       "flake": false,
       "locked": {
-        "lastModified": 1791372475,
-        "narHash": "sha256-E6TBY0n7gX47NBurYGqBWuuXnK5D8TQ4f2n5giTBsUw=",
-        "ref": "refs/heads/main",
-        "rev": "7c0aec766b091dae0413ff50181a4441f14ec7ba",
-        "revCount": 9,
+        "lastModified": 1791375055,
+        "narHash": "sha256-38baES9YUYrTukGVLJfKShMHUH45nwmaE5fLymfmzW4=",
+        "rev": "d3e83395033b90add893587ec564997ff7c28637",
+        "revCount": 10,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-rules"
       },
       "original": {
-        "rev": "7c0aec766b091dae0413ff50181a4441f14ec7ba",
+        "rev": "d3e83395033b90add893587ec564997ff7c28637",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-rules"
       }
