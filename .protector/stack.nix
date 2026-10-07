@@ -59,7 +59,7 @@
   };
   backends.gitlab-ci = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-gitlab-ci";
-    rev = "725ec1f4b3640c9bbf61d46132d5516e27af662a";
+    rev = "4d3e83db41f6501fe2cc45186f521085ee6c40e4";
     dependsOn = [ "shellcheck" ];
   };
 }

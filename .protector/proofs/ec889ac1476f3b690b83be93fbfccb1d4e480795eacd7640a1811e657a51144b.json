@@ -1,12 +1,12 @@
 {
   "version": 2,
   "kind": "engine",
-  "policy": "cargo-deny/bans",
+  "policy": "cargo-deny/advisories",
   "backend": "cargo-deny",
   "subject": "Cargo.toml",
   "scope": {
     "kind": "global",
-    "hash": "4c4fb0a5bd3f6b4ed3784e234aceb35f6da0f72d18d23945ca58231e7df272e0",
+    "hash": "d4565323bca0427a568de2847b989d71f985884154af4a11e3a92128eef10a7c",
     "unaudited": false
   },
   "verdict": "unverified",
@@ -15,5 +15,5 @@
     "version": "cargo-deny 0.20.2"
   },
   "config_hash": "e785e92d2d50f2c16e4b72ebdba14db24abdaccef61740793b57f7055a7084a7",
-  "created_at": "2026-10-07T12:12:32.244863111Z"
+  "created_at": "2026-10-07T14:34:11.517730862Z"
 }
