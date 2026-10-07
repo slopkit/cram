@@ -14,7 +14,7 @@ include:
       # Pin the CLI to the rev named by .protector/flake.lock. The component's
       # default `latest` package predates ADR-0011 and reports false drift.
       # The registry publishes packages under the short SHA.
-      version: 934e9995
+      version: 540841b1
   - project: "slopkit/agency"
     ref: "main"
     file: "/templates/gitlab-ci/agentic.yml"
