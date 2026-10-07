@@ -86,10 +86,19 @@ cram:cache:
     - set -euo pipefail
     - |
       if [ -z "$[[ inputs.website_project ]]" ]; then
-        echo "website_project is required to write pointers"; exit 1
+        echo "website_project is empty; skipping channel pointers"
+        exit 0
       fi
       name="$[[ inputs.website_token ]]"
-      TOKEN="${!name}"
+      if [ -z "$name" ]; then
+        echo "website_token is required to write pointers to $[[ inputs.website_project ]]" >&2
+        exit 1
+      fi
+      TOKEN="$(printenv "$name" || true)"
+      if [ -z "$TOKEN" ]; then
+        echo "website_token names CI variable '$name', but it is not set" >&2
+        exit 1
+      fi
       : "${VERSION:?VERSION must be set}"
       : "${CHANNEL:=$[[ inputs.channel ]]}"
       URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/$[[ inputs.app ]]/${VERSION}/$[[ inputs.app ]]-linux-amd64"
@@ -119,7 +128,12 @@ cram:release:
       SIGN=()
       if [ -n "$[[ inputs.sign_key ]]" ]; then
         name="$[[ inputs.sign_key ]]"
-        SIGN=(--sign "${!name}")
+        sign_path="$(printenv "$name" || true)"
+        if [ -z "$sign_path" ]; then
+          echo "sign_key names CI variable '$name', but it is not set" >&2
+          exit 1
+        fi
+        SIGN=(--sign "$sign_path")
       fi
       nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#devenv -c \
         "$CRAM" build --config "$[[ inputs.config ]]" --app "$APP" \
@@ -165,7 +179,8 @@ cram:bump:
     - |
       name="$[[ inputs.push_token ]]"
       if [ -z "$name" ]; then echo "push_token input is required for cram:bump"; exit 1; fi
-      TOKEN="${!name}"
+      TOKEN="$(printenv "$name" || true)"
+      if [ -z "$TOKEN" ]; then echo "push_token names CI variable '$name', but it is not set"; exit 1; fi
       git config user.email "cram@${CI_SERVER_HOST}"
       git config user.name "cram bump"
       git add "$[[ inputs.config ]]"
