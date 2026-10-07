@@ -300,11 +300,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1790701375,
-        "narHash": "sha256-0FpLHIRDYiyo3EMTnMQSobZQknZaa3JuWo6vmMCK76o=",
+        "lastModified": 1791381844,
+        "narHash": "sha256-YrOcooMsJFDyW3P8gvdpEoy32KRfuHVNMuiEVSNirEQ=",
         "owner": "cachix",
         "repo": "devenv",
-        "rev": "fe20b5cba7ab5e93ae73f956a8d3efc50e1753f4",
+        "rev": "4aa5a0752cf7cafd5acd47c735438cdd49eee50c",
         "type": "github"
       },
       "original": {
@@ -400,15 +400,15 @@
         ]
       },
       "locked": {
-        "lastModified": 1791371802,
-        "narHash": "sha256-qbJlSXAJD8ZIWCxD+bdY5SQCQvoGXzpM+FXjP1ab/e8=",
-        "rev": "725ec1f4b3640c9bbf61d46132d5516e27af662a",
-        "revCount": 2,
+        "lastModified": 1791383377,
+        "narHash": "sha256-/D7hHOmU10CVHF7bFTAvCsHDeP8tmee8oHx7dxhZbXw=",
+        "rev": "4d3e83db41f6501fe2cc45186f521085ee6c40e4",
+        "revCount": 3,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-gitlab-ci"
       },
       "original": {
-        "rev": "725ec1f4b3640c9bbf61d46132d5516e27af662a",
+        "rev": "4d3e83db41f6501fe2cc45186f521085ee6c40e4",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-gitlab-ci"
       }
