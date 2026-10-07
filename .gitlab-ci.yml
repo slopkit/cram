@@ -48,14 +48,9 @@ check:
       when: never
     - when: always
   script:
-    # Let the devenv shell's flake fetches (bundle repos) authenticate with the
-    # job token when the consumer and the pinned projects share a group.
-    - |
-      if [ -n "${CI_JOB_TOKEN:-}" ]; then
-        rule='[url "https://gitlab-ci-token:%s@%s/"]\n\tinsteadOf = https://%s/\n'
-        printf "$rule" "$CI_JOB_TOKEN" "$CI_SERVER_HOST" "$CI_SERVER_HOST" > "$HOME/.gitconfig"
-        export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
-      fi
+    # Authenticate bundle flake fetches with the job token. Single line: no
+    # block scalar, which the gitlab-ci backend forbids in `script`.
+    - 'if [ -n "${CI_JOB_TOKEN:-}" ]; then printf "[url \"https://gitlab-ci-token:%s@%s/\"]\n\tinsteadOf = https://%s/\n" "$CI_JOB_TOKEN" "$CI_SERVER_HOST" "$CI_SERVER_HOST" > "$HOME/.gitconfig"; export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"; fi'
     - nix --extra-experimental-features 'nix-command flakes' run nixpkgs#devenv -- shell -- check
 
 # The flake is the single build. One `nix build` produces the static suite;
