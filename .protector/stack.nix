@@ -13,11 +13,16 @@
     subdir = "packs/nix";
     pin = "=0.1.1";
   };
+  bundles.slopkit-gitlab = {
+    repo = "gitlab:gitlab.techtailors.net/slopkit/protector-rules";
+    subdir = "packs/gitlab";
+    pin = "=0.1.4";
+  };
 
   # The CLI the generated wrapper resolves. Published to Attic by Protector CI.
   protector = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector";
-    rev = "934e999557bf3db82b53b6117f72303e44e28edc";
+    rev = "540841b1c31f9de49eaa2fc2df5af5ff42e7235b";
   };
 
   backends.clippy = {
@@ -47,5 +52,14 @@
   backends.deadnix = {
     url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-deadnix";
     rev = "a62a580cd71a6670da3a0b989eccdc7531b550f1";
+  };
+  backends.shellcheck = {
+    url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-shellcheck";
+    rev = "590ac89bb295d4fa9e6905bd069ba20bd3b2191e";
+  };
+  backends.gitlab-ci = {
+    url = "gitlab:gitlab.techtailors.net/slopkit/protector-backends/protector-adapter-gitlab-ci";
+    rev = "725ec1f4b3640c9bbf61d46132d5516e27af662a";
+    dependsOn = [ "shellcheck" ];
   };
 }
