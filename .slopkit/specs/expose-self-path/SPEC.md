@@ -51,14 +51,15 @@ unaffected.
 ## Testing Decisions
 
 Good tests assert the environment an app actually receives, not the code that
-builds it. Prior art is the unit tests over `build_env` in
-`crates/runtime/src/main.rs` and the clean-room artifact run in
-`scripts/clean-room-test.sh`.
+builds it. `build_env` has no unit test yet; the runtime's tests cover
+`parse_update_args` and friends. The clean-room artifact run in
+`scripts/clean-room-test.sh` is the prior art for an end-to-end proof.
 
-- Unit: `build_env` includes `CRAM_SELF` with the self path when given one.
-- End to end: extend `scripts/clean-room-test.sh` so the packed `hello` prints
-  `CRAM_SELF` and the test asserts it equals the artifact path passed to the
-  container (for example `/hello`).
+- Unit: a new `build_env` test asserts `CRAM_SELF` equals the self path it is
+  given.
+- End to end: extend `scripts/clean-room-test.sh` to pack an env-printing binary
+  (the container runs the artifact as `/hello`), and assert its output contains
+  `CRAM_SELF=/hello`.
 
 ## Out of Scope
 
