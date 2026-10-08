@@ -53,7 +53,7 @@ fn run() -> Result<()> {
                 .context("this app does not define a process manager")?;
             store::ensure_mechanisms(&self_path)?;
             let mechanism = mechanism::detect();
-            return exec(&services.command, &manifest, &mechanism);
+            return exec(&services.command, &manifest, &mechanism, &self_path);
         }
         _ => {}
     }
@@ -66,7 +66,7 @@ fn run() -> Result<()> {
 
     let mut argv = vec![manifest.binary.path.clone()];
     argv.extend(extra);
-    exec(&argv, &manifest, &mechanism)
+    exec(&argv, &manifest, &mechanism, &self_path)
 }
 
 /// The parsed `update` flags: options to run with and the ref to persist first.
@@ -307,12 +307,17 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-fn exec(argv: &[String], manifest: &Manifest, mechanism: &mechanism::Mechanism) -> Result<()> {
+fn exec(
+    argv: &[String],
+    manifest: &Manifest,
+    mechanism: &mechanism::Mechanism,
+    self_path: &Path,
+) -> Result<()> {
     let all: Vec<&cram_core::manifest::PayloadEntry> = manifest.payload.iter().collect();
     let binds = store::private_binds(&all)?;
 
     let mut command = mechanism::build_command(mechanism, &binds, argv)?;
-    command.envs(build_env(manifest));
+    command.envs(build_env(manifest, self_path));
 
     if let Some(cwd) = &manifest.binary.cwd {
         command.current_dir(cwd);
@@ -331,7 +336,7 @@ fn exec(argv: &[String], manifest: &Manifest, mechanism: &mechanism::Mechanism) 
     bail!("failed to exec {:?}: {err}", argv.first())
 }
 
-fn build_env(manifest: &Manifest) -> BTreeMap<String, String> {
+fn build_env(manifest: &Manifest, self_path: &Path) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = BTreeMap::new();
     let entries: Vec<&cram_core::manifest::PayloadEntry> = manifest.payload.iter().collect();
     let mut path_entries: Vec<String> = match store::store_dir() {
@@ -342,6 +347,7 @@ fn build_env(manifest: &Manifest) -> BTreeMap<String, String> {
         path_entries.push(existing);
     }
     env.insert("PATH".to_string(), path_entries.join(":"));
+    env.insert("CRAM_SELF".to_string(), self_path.display().to_string());
     for (k, v) in &manifest.env {
         env.insert(k.clone(), v.clone());
     }
@@ -354,6 +360,42 @@ mod tests {
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    fn manifest() -> Manifest {
+        use cram_core::manifest::{BinarySpec, Compat, GcPolicy, StoreSpec, SCHEMA_VERSION};
+        Manifest {
+            schema_version: SCHEMA_VERSION,
+            name: "demo".into(),
+            version: "1".into(),
+            store: StoreSpec {
+                universe: "standard".into(),
+            },
+            payload: Vec::new(),
+            binary: BinarySpec {
+                path: "/nix/store/x/bin/x".into(),
+                argv: Vec::new(),
+                cwd: None,
+            },
+            services: None,
+            env: Default::default(),
+            compat: Compat {
+                arch: "x86_64".into(),
+                glibc_min: "2.17".into(),
+            },
+            fingerprint: "fp".into(),
+            gc: GcPolicy { max_age_days: 30 },
+            licenses: Vec::new(),
+            update: None,
+            signatures: Vec::new(),
+            signers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn build_env_sets_cram_self_to_the_artifact_path() {
+        let env = build_env(&manifest(), Path::new("/hello"));
+        assert_eq!(env.get("CRAM_SELF").map(String::as_str), Some("/hello"));
     }
 
     #[test]

@@ -37,6 +37,11 @@ Environment overrides: `CRAM_DATA_HOME`, `CRAM_CHANNEL`, `CRAM_VERSION`,
 `CRAM_MECHANISM`, `CRAM_BWRAP`, `CRAM_PROOT`, `CRAM_DEBUG`,
 `CRAM_QUIET`.
 
+The runtime also sets `CRAM_SELF` for the launched app: the absolute path of
+the running artifact, so an app can run `$CRAM_SELF update` without being told
+where it lives. It is optional (absent on a bare run), and apps that ignore it
+behave as before.
+
 ## Usage
 
 ```console
