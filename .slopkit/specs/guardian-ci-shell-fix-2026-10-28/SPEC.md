@@ -1,3 +1,6 @@
+---
+mr_iid: 30
+---
 # Guardian spec: move the CI shell out of `.gitlab-ci.yml` and delete all three gitlab-ci entries
 
 Written 2026-10-28 by the guardian.
