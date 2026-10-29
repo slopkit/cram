@@ -1,3 +1,6 @@
+---
+mr_iid: 32
+---
 # Guardian spec: move the CI shell into `scripts/ci/` and delete all three gitlab-ci entries
 
 Written 2026-10-29 by the guardian.
