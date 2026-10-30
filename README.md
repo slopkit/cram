@@ -332,11 +332,18 @@ $ build-static          # static musl binaries
 ### Protector
 
 Policy lives in `.protector/stack.nix`: it pins the `slopkit/protector-rules`
-`rust` and `nix` packs, the backend adapters, and the `slopkit/protector` CLI.
-`devenv.yaml` imports the generated `./.protector`, whose `protector` wrapper
-resolves the pinned CLI, adapters, and engines from the Attic cache (nothing is
-built locally); `.gitlab-ci.yml` includes the `slopkit/protector/check`
-component, which runs the same gate in CI.
+`rust`, `nix`, and `gitlab` packs, the backend adapters, and the
+`slopkit/protector` CLI. The `gitlab` pack runs `shellcheck` and `gitlab-ci`
+against `.gitlab-ci.yml`. `devenv.yaml` imports the generated `./.protector`,
+whose `protector` wrapper resolves the pinned CLI, adapters, and engines from
+the Attic cache (nothing is built locally). `.gitlab-ci.yml` includes the
+`slopkit/protector/check` component, which runs the same gate in CI; its `check`
+job writes a temporary `gitconfig` from `CI_JOB_TOKEN` so Nix can fetch the
+bundle flakes.
+
+`.protector/expect.nix` records findings we have not fixed yet. It currently
+waives three findings on the `build` job's inline script. Extracting that script
+to a file clears all three.
 
 ```console
 $ protector check --gate local        # enforce the stack; overlaps are waived
