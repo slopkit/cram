@@ -5,6 +5,7 @@ kind: task
 spec: guardian-nix-nar-2026-11-09
 source_mr_iid: 35
 split_from_mr_iid: 35
+mr_iid: 36
 ---
 Cram is pinned to `nix-nar` 0.5, whose `Decoder::unpack` follows a symlink a NAR planted earlier in the same extraction and writes a later entry through it. RUSTSEC-2026-0425 marks that as code execution and lists 0.6.0 as the only fixed range. Main's `protector:check` has been red since 2026-10-30 because of it, and the expect file is empty on purpose.
 
