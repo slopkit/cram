@@ -1,8 +1,8 @@
 ---
 title: "guardian 2026-11-09: cram is pinned to a nix-nar release with an archive-escape bug"
 kind: spec
+mr_iid: 35
 ---
-
 # Guardian review, 2026-11-09
 
 ## Layout
