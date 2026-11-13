@@ -292,6 +292,16 @@ build`. On the default branch and on tags it also publishes the binaries to the
 `cram` package registry and pushes the suite's store paths to the SlopKit Attic
 cache, so consumers substitute instead of compiling.
 
+### Private store
+
+On a host without a system `/nix/store`, the launcher extracts the closure into
+`$XDG_DATA_HOME/cram/store` and registers every path in
+`$XDG_DATA_HOME/cram/var/nix/db/db.sqlite`. A path counts as complete only once
+the store DB registers it with its manifest hash. An interrupted first run can
+leave an empty or partial directory behind, so the next run unpacks that path
+again, into a temporary directory beside the target which it then renames into
+place, instead of binding an empty path into the app.
+
 ### GC
 
 Each installed app records its closure in `$XDG_DATA_HOME/cram/roots/
