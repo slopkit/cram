@@ -146,9 +146,11 @@ $ cram verify ./hello --pubkey cram.pub
 
 The signature covers the manifest fingerprint (sha256 over the payload's NAR
 hashes); each embedded NAR is also checked against its manifest hash on
-extraction, on `verify`, and before `update`. When `--sign` and `--update-url`
-are combined, the matching public key is pinned in the artifact and `update`
-fails closed on a missing or invalid signature.
+extraction, on `verify`, and before `update`. Unpacking a NAR also refuses
+entries that would land outside its destination, so a payload cannot write
+through a symlink planted earlier in the same archive. When `--sign` and
+`--update-url` are combined, the matching public key is pinned in the artifact
+and `update` fails closed on a missing or invalid signature.
 
 #### Update refs
 
@@ -341,9 +343,10 @@ the Attic cache (nothing is built locally). `.gitlab-ci.yml` includes the
 job writes a temporary `gitconfig` from `CI_JOB_TOKEN` so Nix can fetch the
 bundle flakes.
 
-`.protector/expect.nix` records findings we have not fixed yet. It currently
-waives three findings on the `build` job's inline script. Extracting that script
-to a file clears all three.
+`.protector/expect.nix` records findings we have not fixed yet, and it is empty:
+the gate on the default branch reports nothing unexpected. When we accept a
+finding instead of fixing it, `protector check --write-expect` records it, and
+the commit message says why.
 
 ```console
 $ protector check --gate local        # enforce the stack; overlaps are waived
