@@ -13,7 +13,7 @@ version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://gitlab.techtailors.net/slopkit/cram"
-rust-version = "1.80"
+rust-version = "1.89"
 
 [workspace.dependencies]
 anyhow = "1"
@@ -24,7 +24,10 @@ sha2 = "0.10"
 hex = "0.4"
 zstd = "0.13"
 nix-nar = "0.6"
-rusqlite = { version = "0.32", features = ["bundled"] }
+# 0.42 is the first rusqlite on libsqlite3-sys 0.39+, whose bundled SQLite
+# 3.54.1 fixes RUSTSEC-2026-0459. Defaults would add hashlink/foldhash (Zlib,
+# outside the cargo-deny allowlist) and the wasm FFI; the store needs neither.
+rusqlite = { version = "0.42", default-features = false, features = ["bundled"] }
 base64 = "0.22"
 minisign = "0.10"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
