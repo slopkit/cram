@@ -94,9 +94,11 @@ pub(crate) fn path_exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-/// Payload entries that are neither in the system store nor already extracted.
+/// Payload entries that are neither in the system store nor completely
+/// extracted into the private store.
 pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
     let private_store = store_dir().ok();
+    let db = db_path().ok();
     manifest
         .payload
         .iter()
@@ -105,13 +107,44 @@ pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
                 return false;
             }
             if let (Some(store), Some(base)) = (&private_store, path_basename(&entry.path)) {
-                if path_exists(&store.join(base)) {
-                    return false;
+                let target = store.join(base);
+                if path_exists(&target) {
+                    // A path that exists but is not registered is the debris
+                    // of an interrupted extraction. Treat it as missing so the
+                    // caller repairs it instead of trusting an empty directory.
+                    if let Some(db) = &db {
+                        if crate::db::is_registered(db, &entry.path, &entry.nar_hash)
+                            .unwrap_or(false)
+                        {
+                            return false;
+                        }
+                    }
                 }
             }
             true
         })
         .collect()
+}
+
+/// Whether extraction should (re)create `target`.
+fn target_needs_extraction(db: &Path, target: &Path, entry: &PayloadEntry) -> bool {
+    if !path_exists(target) {
+        return true;
+    }
+    !crate::db::is_registered(db, &entry.path, &entry.nar_hash).unwrap_or(false)
+}
+
+/// Remove a store path or a stale extraction target, whatever its file type.
+fn remove_store_path(path: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path)
+            .with_context(|| format!("removing stale store directory {}", path.display()))?,
+        Ok(_) => std::fs::remove_file(path)
+            .with_context(|| format!("removing stale store path {}", path.display()))?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err).with_context(|| format!("inspecting {}", path.display())),
+    }
+    Ok(())
 }
 
 fn path_basename(path: &str) -> Option<&str> {
@@ -145,15 +178,22 @@ pub fn extract(zip_bytes: &[u8], entries: &[&PayloadEntry]) -> Result<usize> {
 
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes.to_vec()))
         .context("embedded payload is not a valid ZIP")?;
+    let db = db_path()?;
 
     let mut extracted = Vec::new();
     for entry in entries {
         let base = path_basename(&entry.path)
             .with_context(|| format!("store path `{}` has no basename", entry.path))?;
         let target = store.join(base);
-        if path_exists(&target) {
+        if !target_needs_extraction(&db, &target, entry) {
             continue;
         }
+        // A partial target from a killed run must not survive as a directory
+        // that later looks complete. Unpack beside it, then rename atomically.
+        remove_store_path(&target)?;
+        let temp = store.join(format!(".tmp-{base}-{}", std::process::id()));
+        remove_store_path(&temp)?;
+
         let mut member = archive
             .by_name(&entry.member)
             .with_context(|| format!("payload member `{}` is missing", entry.member))?;
@@ -168,13 +208,24 @@ pub fn extract(zip_bytes: &[u8], entries: &[&PayloadEntry]) -> Result<usize> {
             );
         }
         let decoder = nix_nar::Decoder::new(std::io::Cursor::new(nar))?;
-        decoder.unpack(&target).with_context(|| {
-            format!("unpacking NAR for {} into {}", entry.path, target.display())
+        if let Err(err) = decoder.unpack(&temp) {
+            let _ = remove_store_path(&temp);
+            return Err(err).with_context(|| {
+                format!("unpacking NAR for {} into {}", entry.path, target.display())
+            });
+        }
+        std::fs::rename(&temp, &target).with_context(|| {
+            format!(
+                "moving extracted NAR for {} from {} to {}",
+                entry.path,
+                temp.display(),
+                target.display()
+            )
         })?;
         extracted.push(entry.path.clone());
     }
 
-    crate::db::register_paths(&db_path()?, entries)
+    crate::db::register_paths(&db, entries)
         .context("registering extracted paths in the store DB")?;
     Ok(extracted.len())
 }
@@ -303,6 +354,42 @@ mod tests {
         let link_entry = entry("/nix/store/aaa-a");
         let binds = private_binds_in(store.path(), &[&link_entry]).unwrap();
         assert!(binds.is_empty());
+    }
+
+    #[test]
+    fn an_unregistered_target_is_re_extracted() {
+        use base64::Engine as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("db/db.sqlite");
+        let target = dir.path().join("aaa-a");
+        std::fs::create_dir_all(&target).unwrap();
+
+        let hash = format!(
+            "sha256-{}",
+            base64::engine::general_purpose::STANDARD.encode([9u8; 32])
+        );
+        let entry = PayloadEntry {
+            path: "/nix/store/aaa-a".to_string(),
+            nar_hash: hash,
+            nar_size: 1,
+            member: "payload/aaa-a.nar.zst".to_string(),
+            references: Vec::new(),
+        };
+
+        assert!(target_needs_extraction(&db, &target, &entry));
+        crate::db::register_paths(&db, &[&entry]).unwrap();
+        assert!(!target_needs_extraction(&db, &target, &entry));
+    }
+
+    #[test]
+    fn remove_store_path_handles_directories_and_absent_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("partial");
+        std::fs::create_dir_all(target.join("lib")).unwrap();
+        remove_store_path(&target).unwrap();
+        assert!(!path_exists(&target));
+        remove_store_path(&target).unwrap();
     }
 
     #[test]

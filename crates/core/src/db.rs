@@ -5,7 +5,7 @@
 
 use crate::manifest::PayloadEntry;
 use anyhow::{bail, Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -56,7 +56,32 @@ fn sri_to_db_hash(sri: &str) -> Result<String> {
     Ok(format!("{algo}:{}", hex::encode(bytes)))
 }
 
-/// Register extracted payload entries. Idempotent: existing paths are kept.
+/// Whether `path` is registered in the private store with exactly `nar_hash`.
+///
+/// A directory can exist without being complete: extraction creates the target
+/// before unpacking the NAR, so a crash or a killed first run leaves an empty
+/// or partial store path. Treating that as "present" makes every later run skip
+/// it forever. The store DB is the completion marker.
+pub fn is_registered(db_path: &Path, path: &str, nar_hash_sri: &str) -> Result<bool> {
+    if !db_path.is_file() {
+        return Ok(false);
+    }
+    let expected = sri_to_db_hash(nar_hash_sri)?;
+    let conn = Connection::open(db_path)
+        .with_context(|| format!("opening store DB {}", db_path.display()))?;
+    let found: Option<String> = conn
+        .query_row(
+            "select hash from ValidPaths where path = ?1",
+            params![path],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap_or(None);
+    Ok(found.as_deref() == Some(expected.as_str()))
+}
+
+/// Register extracted payload entries. Idempotent, and refreshes the hash when
+/// a path is re-extracted from a newer artifact.
 pub fn register_paths(db_path: &Path, entries: &[&PayloadEntry]) -> Result<()> {
     if let Some(parent) = db_path.parent() {
         std::fs::create_dir_all(parent)
@@ -77,9 +102,13 @@ pub fn register_paths(db_path: &Path, entries: &[&PayloadEntry]) -> Result<()> {
         let hash = sri_to_db_hash(&entry.nar_hash)
             .with_context(|| format!("processing nar hash for {}", entry.path))?;
         tx.execute(
-            "insert or ignore into ValidPaths \
+            "insert into ValidPaths \
              (path, hash, registrationTime, deriver, narSize, ultimate, sigs, ca) \
-             values (?1, ?2, ?3, null, ?4, null, null, null)",
+             values (?1, ?2, ?3, null, ?4, null, null, null) \
+             on conflict(path) do update set \
+               hash = excluded.hash, \
+               registrationTime = excluded.registrationTime, \
+               narSize = excluded.narSize",
             params![entry.path, hash, registration_time, entry.nar_size as i64],
         )?;
     }
@@ -185,6 +214,33 @@ mod tests {
         assert_eq!(refs, 1);
         assert!(hash.starts_with("sha256:"));
         assert!(schema_file_matches(&db).unwrap());
+    }
+
+    #[test]
+    fn is_registered_requires_the_matching_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("db/db.sqlite");
+        let a = entry("/nix/store/aaa-a", &[]);
+        register_paths(&db, &[&a]).unwrap();
+        let other = {
+            use base64::Engine as _;
+            format!(
+                "sha256-{}",
+                base64::engine::general_purpose::STANDARD.encode([3u8; 32])
+            )
+        };
+
+        assert!(is_registered(&db, "/nix/store/aaa-a", &a.nar_hash).unwrap());
+        assert!(!is_registered(&db, "/nix/store/aaa-a", &other).unwrap());
+        assert!(!is_registered(&db, "/nix/store/bbb-b", &a.nar_hash).unwrap());
+    }
+
+    #[test]
+    fn is_registered_is_false_without_a_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("db/db.sqlite");
+        let a = entry("/nix/store/aaa-a", &[]);
+        assert!(!is_registered(&db, "/nix/store/aaa-a", &a.nar_hash).unwrap());
     }
 
     #[test]
