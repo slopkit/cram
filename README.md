@@ -34,8 +34,8 @@ SBOM + notices; GitLab CI.
 - [ ] Windows/WSL launcher (milestone 6)
 
 Environment overrides: `CRAM_DATA_HOME`, `CRAM_CHANNEL`, `CRAM_VERSION`,
-`CRAM_MECHANISM`, `CRAM_BWRAP`, `CRAM_PROOT`, `CRAM_DEBUG`,
-`CRAM_QUIET`.
+`CRAM_MECHANISM`, `CRAM_BWRAP`, `CRAM_PROOT`, `CRAM_PRIVATE_STORE`,
+`CRAM_SYSTEM_STORE`, `CRAM_DEBUG`, `CRAM_QUIET`.
 
 The runtime also sets `CRAM_SELF` for the launched app: the absolute path of
 the running artifact, so an app can run `$CRAM_SELF update` without being told
@@ -275,8 +275,20 @@ $ cram build --flake nixpkgs#hello --bin bin/hello --name hello --version 1.0.0 
 ```
 
 On first run the launcher extracts these to `$XDG_DATA_HOME/cram/bin` and
-prefers an existing system binary, then the bundled one. The mechanism ladder is
-`bwrap` (unprivileged user namespaces) then `proot` (pure userspace).
+prefers an existing system binary, then the bundled one. A newer artifact
+replaces an older extraction, so a bundled mechanism upgrade takes effect. The
+mechanism ladder is `bwrap` (unprivileged user namespaces) then `proot` (pure
+userspace); `direct` runs the app without a sandbox when no bind is needed.
+
+`bwrap` gets a tmpfs overlay over the system `/nix/store` when one exists, so
+the per-path store binds can create their mount points in a store that is
+root-owned. The probe uses the same layout: a host that refuses the overlay
+falls back to `proot` instead of failing on the first bind.
+
+The bundled `proot` is 5.5.0 on x86_64, from upstream's static release, because
+5.4.0 corrupts memory in multithreaded programs (`cargo`, `lld`) under the
+ptrace fallback. aarch64 keeps the 5.4.0 Alpine apk until upstream publishes an
+aarch64 static build.
 
 ### Clean-room test
 
@@ -301,6 +313,25 @@ the store DB registers it with its manifest hash. An interrupted first run can
 leave an empty or partial directory behind, so the next run unpacks that path
 again, into a temporary directory beside the target which it then renames into
 place, instead of binding an empty path into the app.
+
+On a host **with** a system store, the launcher binds the missing payload paths
+into it one by one and leaves the app free to use the host store. That is the
+normal case for a single packed application.
+
+An app that carries Nix itself needs more: devenv links `libnix` and opens the
+store in process, so it must be able to write. When there is no system store
+(no `/nix/store`), the launcher instead binds the **whole** private store at
+`/nix/store` and its state at `/nix/var/nix`, and sets `NIX_REMOTE=local`,
+`sandbox = false`, an empty `build-users-group`, and `NIX_SSL_CERT_FILE` from
+the host's certificate bundle. The embedded Nix then evaluates and builds into
+the private store like a single-user installation. `bwrap` cannot mount a
+`/nix/store` that does not exist, so this mode uses `proot` on such a host.
+
+`CRAM_PRIVATE_STORE=1` forces this mode and `CRAM_SYSTEM_STORE=1` forces the
+per-path system mode, for testing or for hosts with an unusual layout. In
+private mode the launcher's background GC stays off: Nix builds paths that
+cram's roots do not cover, and the sweep would eventually delete a live
+environment.
 
 ### GC
 
