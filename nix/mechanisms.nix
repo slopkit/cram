@@ -23,32 +23,30 @@ let
     };
   };
 
-  prootStatic =
-    pkgs.runCommand "proot-static" { }
-      (
-        if system == "x86_64-linux" then
-          ''
-            mkdir -p $out/bin
-            cp ${
-              pkgs.fetchurl {
-                url = "https://github.com/proot-me/proot/releases/download/v5.5.0/proot";
-                sha256 = "sha256:db185300a9daabbce86aca7632d8c7fdc4249f6f153171954013b70c5f491ec0";
-              }
-            } $out/bin/proot
-            chmod +x $out/bin/proot
-          ''
-        else
-          ''
-            mkdir -p $out/bin
-            tar -xf ${
-              pkgs.fetchurl {
-                inherit (prootApks.${system}) url sha256;
-              }
-            } -C $out
-            mv $out/usr/bin/proot.static $out/bin/proot
-            chmod +x $out/bin/proot
-          ''
-      );
+  prootStatic = pkgs.runCommand "proot-static" { } (
+    if system == "x86_64-linux" then
+      ''
+        mkdir -p $out/bin
+        cp ${
+          pkgs.fetchurl {
+            url = "https://github.com/proot-me/proot/releases/download/v5.5.0/proot";
+            sha256 = "sha256:db185300a9daabbce86aca7632d8c7fdc4249f6f153171954013b70c5f491ec0";
+          }
+        } $out/bin/proot
+        chmod +x $out/bin/proot
+      ''
+    else
+      ''
+        mkdir -p $out/bin
+        tar -xf ${
+          pkgs.fetchurl {
+            inherit (prootApks.${system}) url sha256;
+          }
+        } -C $out
+        mv $out/usr/bin/proot.static $out/bin/proot
+        chmod +x $out/bin/proot
+      ''
+  );
 
   bwrap = pkgs.pkgsStatic.bubblewrap;
 in
