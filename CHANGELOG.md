@@ -4,8 +4,35 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Private-store mode for apps that embed Nix. When the host has no
+  `/nix/store`, the launcher binds the whole private store at `/nix/store` and
+  its state at `/nix/var/nix`, then sets `NIX_REMOTE=local`,
+  `sandbox = false`, an empty `build-users-group`, and `NIX_SSL_CERT_FILE`.
+  An app that links `libnix` (devenv) can evaluate and build into the private
+  store without a host Nix installation. `CRAM_PRIVATE_STORE` and
+  `CRAM_SYSTEM_STORE` force either mode.
+
+### Changed
+
+- The Rust minimum is 1.99.1, tracked by `rust-toolchain.toml`.
+- Bundled `proot` is 5.5.0 on x86_64, from upstream's static release. 5.4.0
+  corrupts memory in multithreaded programs such as `cargo` and `lld` under the
+  ptrace fallback. aarch64 keeps the 5.4.0 Alpine apk until upstream publishes
+  an aarch64 static build.
+
 ### Fixed
 
+- `bwrap` now mounts a tmpfs overlay over the system `/nix/store` before
+  creating per-path binds, so the bind mount points can be created in a store
+  that is root-owned. The probe uses the same layout, so a host that refuses it
+  falls back to `proot` instead of failing.
+- An extracted `bwrap`/`proot` is replaced when the artifact is newer than the
+  extraction, so a bundled mechanism upgrade takes effect instead of being
+  shadowed by the first extraction forever. The extraction is written beside
+  the target and renamed, so an interrupted run cannot leave a truncated
+  helper.
 - Fixed an interrupted first run leaving an empty or partial private store path that every later run trusted, so the app started with an empty path bound and failed later with a misleading missing-library error. The next run now re-extracts such a path.
 
 ### Security

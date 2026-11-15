@@ -52,16 +52,79 @@ pub fn bin_dir() -> Result<PathBuf> {
     Ok(root()?.join("bin"))
 }
 
+/// Build log directory Nix writes to. It lives outside `/nix/store` and
+/// `/nix/var/nix`, so the private-store binds do not cover it; `NIX_LOG_DIR`
+/// points Nix here in private-store mode.
+pub fn log_dir() -> Result<PathBuf> {
+    Ok(root()?.join("var/log/nix"))
+}
+
+/// Whether the app should see the private store as `/nix/store` instead of
+/// individual payload paths bound into the system store.
+///
+/// A host with a system store keeps using it: the payload paths are bound in,
+/// and Nix-aware apps (devenv embeds libnix) use the host store or daemon.
+/// Without one, the whole private store is bound at `/nix/store` and its state
+/// at `/nix/var/nix`, which gives an embedded Nix a writable store.
+///
+/// `CRAM_PRIVATE_STORE` forces the private side and `CRAM_SYSTEM_STORE` forces
+/// the system side, for hosts whose layout is unusual or for testing.
+pub fn private_store_requested() -> bool {
+    if std::env::var_os("CRAM_PRIVATE_STORE").is_some() {
+        return true;
+    }
+    if std::env::var_os("CRAM_SYSTEM_STORE").is_some() {
+        return false;
+    }
+    !Path::new("/nix/store").is_dir()
+}
+
+/// Create the private store and its Nix state directory.
+pub fn ensure_store_dirs() -> Result<()> {
+    let store = store_dir()?;
+    std::fs::create_dir_all(&store)
+        .with_context(|| format!("creating private store {}", store.display()))?;
+    let state = state_dir()?;
+    std::fs::create_dir_all(state.join("db"))
+        .with_context(|| format!("creating state dir {}", state.display()))?;
+    let log = log_dir()?;
+    std::fs::create_dir_all(&log).with_context(|| format!("creating log dir {}", log.display()))?;
+    Ok(())
+}
+
+/// Bind the whole private store at `/nix/store` and its state at
+/// `/nix/var/nix`, so an embedded Nix can read the payload and write new paths.
+pub fn private_store_binds() -> Result<Vec<(String, String)>> {
+    ensure_store_dirs()?;
+    Ok(vec![
+        (
+            store_dir()?.to_string_lossy().into_owned(),
+            "/nix/store".to_string(),
+        ),
+        (
+            state_dir()?.to_string_lossy().into_owned(),
+            "/nix/var/nix".to_string(),
+        ),
+    ])
+}
+
 /// Extract any bundled mechanism binaries (bwrap/proot) next to the store so
 /// they are available on hosts that have neither installed.
+///
+/// An artifact older than the extracted binary keeps it; a newer artifact
+/// replaces it. Without the check a bundled upgrade (a fixed proot, say) would
+/// never be used, because the first extraction lives forever.
 pub fn ensure_mechanisms(self_path: &Path) -> Result<()> {
     let dir = bin_dir()?;
+    let artifact_mtime = std::fs::metadata(self_path)
+        .and_then(|meta| meta.modified())
+        .ok();
     for (member, name) in [
         (artifact::BWRAP_MEMBER, "bwrap"),
         (artifact::PROOT_MEMBER, "proot"),
     ] {
         let target = dir.join(name);
-        if target.exists() {
+        if is_current(&target, artifact_mtime) {
             continue;
         }
         let mut file = File::open(self_path)?;
@@ -71,17 +134,34 @@ pub fn ensure_mechanisms(self_path: &Path) -> Result<()> {
         let bytes = artifact::read_member(&mut File::open(self_path)?, member)?;
         std::fs::create_dir_all(&dir)
             .with_context(|| format!("creating bin dir {}", dir.display()))?;
-        std::fs::write(&target, &bytes)
-            .with_context(|| format!("writing bundled {}", target.display()))?;
+        // Write beside the target and rename, so an interrupted extraction
+        // never leaves a truncated mechanism behind.
+        let staging = dir.join(format!(".{name}.tmp"));
+        std::fs::write(&staging, &bytes)
+            .with_context(|| format!("writing bundled {}", staging.display()))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mut perms = std::fs::metadata(&target)?.permissions();
+            let mut perms = std::fs::metadata(&staging)?.permissions();
             perms.set_mode(0o755);
-            std::fs::set_permissions(&target, perms)?;
+            std::fs::set_permissions(&staging, perms)?;
         }
+        std::fs::rename(&staging, &target)
+            .with_context(|| format!("installing bundled {}", target.display()))?;
     }
     Ok(())
+}
+
+/// Whether an extracted mechanism still matches the artifact it came from.
+/// A missing target, or one older than the artifact, is re-extracted.
+fn is_current(target: &Path, artifact_mtime: Option<std::time::SystemTime>) -> bool {
+    let Some(artifact_mtime) = artifact_mtime else {
+        return false;
+    };
+    std::fs::metadata(target)
+        .and_then(|meta| meta.modified())
+        .map(|target_mtime| target_mtime >= artifact_mtime)
+        .unwrap_or(false)
 }
 
 /// Whether a store path is present, without following symlinks.
@@ -122,6 +202,33 @@ pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
                 }
             }
             true
+        })
+        .collect()
+}
+
+/// Payload entries that are not completely extracted into the private store,
+/// regardless of what the system store has. Used in private-store mode, where
+/// the app sees only the private store.
+pub fn private_missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
+    let private_store = store_dir().ok();
+    let db = db_path().ok();
+    manifest
+        .payload
+        .iter()
+        .filter(|entry| {
+            let (Some(store), Some(base)) = (&private_store, path_basename(&entry.path)) else {
+                return true;
+            };
+            let target = store.join(base);
+            if !path_exists(&target) {
+                return true;
+            }
+            match &db {
+                Some(db) => {
+                    !crate::db::is_registered(db, &entry.path, &entry.nar_hash).unwrap_or(false)
+                }
+                None => true,
+            }
         })
         .collect()
 }
@@ -326,6 +433,21 @@ mod tests {
 
         let content = std::fs::read_to_string(target.join("hello.txt")).unwrap();
         assert_eq!(content, "hi");
+    }
+
+    #[test]
+    fn extracted_mechanism_is_current_only_when_at_least_as_new_as_the_artifact() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("proot");
+        std::fs::write(&target, b"old").unwrap();
+
+        let newer = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        assert!(!is_current(&target, Some(newer)));
+
+        let older = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        assert!(is_current(&target, Some(older)));
+        assert!(!is_current(&target, None));
+        assert!(!is_current(&dir.path().join("missing"), Some(older)));
     }
 
     #[test]

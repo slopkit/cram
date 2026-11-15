@@ -30,8 +30,16 @@ impl Mechanism {
 /// `(source, destination)` bind, e.g. private store path -> `/nix/store/<base>`.
 pub type Bind = (String, String);
 
+/// The logical store root every payload path lives under.
+const STORE_ROOT: &str = "/nix/store";
+
 /// Choose a mechanism, preferring bwrap then proot, honoring env overrides.
-pub fn detect() -> Mechanism {
+///
+/// `private_store` is true when the whole private store is bound at
+/// `/nix/store`. bwrap can only do that when the host already has a
+/// `/nix/store` directory to mount over; on a host without one, proot is the
+/// only option (it can create the virtual path itself).
+pub fn detect(private_store: bool) -> Mechanism {
     if let Ok(force) = std::env::var("CRAM_MECHANISM") {
         match force.as_str() {
             "direct" => return Mechanism::Direct,
@@ -49,7 +57,14 @@ pub fn detect() -> Mechanism {
         }
     }
     if let Some(path) = find_bwrap() {
-        if probe(&path, &["--dev-bind", "/", "/", "/bin/sh", "-c", "true"]) {
+        let can_bind_store = !private_store || Path::new(STORE_ROOT).is_dir();
+        // Probe with the same mount layout `build_command` uses. A host whose
+        // `/nix/store` is root-owned rejects the bind destinations without the
+        // overlay, and a host that restricts unprivileged user namespaces
+        // rejects the namespace; in both cases proot is the working choice.
+        let mut args = bwrap_mount_args(Path::new(STORE_ROOT), true);
+        args.extend(["/bin/sh".to_string(), "-c".to_string(), "true".to_string()]);
+        if can_bind_store && probe(&path, &args) {
             return Mechanism::Bwrap(path);
         }
     }
@@ -61,7 +76,7 @@ pub fn detect() -> Mechanism {
     Mechanism::Direct
 }
 
-fn probe(program: &Path, args: &[&str]) -> bool {
+fn probe<S: AsRef<std::ffi::OsStr>>(program: &Path, args: &[S]) -> bool {
     Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -106,6 +121,21 @@ fn which(name: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+/// The bwrap mount layout: the host root, plus a writable overlay over the
+/// logical store. A per-path bind needs a writable mount point under
+/// `/nix/store`, which is root-owned on a host with a system Nix; the overlay
+/// creates that mount point in the sandbox's own tmpfs while the host store
+/// stays visible as the lower layer.
+fn bwrap_mount_args(store_root: &Path, overlay: bool) -> Vec<String> {
+    let mut args = vec!["--dev-bind".to_string(), "/".to_string(), "/".to_string()];
+    if overlay && store_root.is_dir() {
+        let store = store_root.to_string_lossy().into_owned();
+        args.extend(["--overlay-src".to_string(), store.clone()]);
+        args.extend(["--tmp-overlay".to_string(), store]);
+    }
+    args
+}
+
 /// Build the command that runs `argv` with the private store bound in.
 pub fn build_command(mechanism: &Mechanism, binds: &[Bind], argv: &[String]) -> Result<Command> {
     let (program, rest) = argv
@@ -116,7 +146,7 @@ pub fn build_command(mechanism: &Mechanism, binds: &[Bind], argv: &[String]) -> 
         Mechanism::Direct => Command::new(program),
         Mechanism::Bwrap(bwrap) => {
             let mut command = Command::new(bwrap);
-            command.args(["--dev-bind", "/", "/"]);
+            command.args(bwrap_mount_args(Path::new(STORE_ROOT), !binds.is_empty()));
             for (src, dst) in binds {
                 command.args(["--bind", src, dst]);
             }
@@ -181,6 +211,39 @@ mod tests {
         let sep = args.iter().position(|a| a == "--").unwrap();
         assert_eq!(args[sep + 1], "/nix/store/abc-a/bin/tool");
         assert_eq!(args[sep + 2], "--flag");
+    }
+
+    #[test]
+    fn bwrap_overlay_brackets_the_store_when_it_exists() {
+        let store = tempfile::tempdir().unwrap();
+        let store_root = store.path().to_string_lossy().into_owned();
+        assert_eq!(
+            bwrap_mount_args(store.path(), true),
+            vec![
+                "--dev-bind",
+                "/",
+                "/",
+                "--overlay-src",
+                store_root.as_str(),
+                "--tmp-overlay",
+                store_root.as_str()
+            ]
+        );
+    }
+
+    #[test]
+    fn bwrap_skips_the_overlay_without_a_system_store_or_binds() {
+        let missing = Path::new("/nonexistent/cram-test-store");
+        assert_eq!(
+            bwrap_mount_args(missing, true),
+            vec!["--dev-bind", "/", "/"]
+        );
+
+        let store = tempfile::tempdir().unwrap();
+        assert_eq!(
+            bwrap_mount_args(store.path(), false),
+            vec!["--dev-bind", "/", "/"]
+        );
     }
 
     #[test]
