@@ -9,10 +9,12 @@ All notable changes to this project are documented here. The format follows [Kee
 - Private-store mode for apps that embed Nix. When the host has no
   `/nix/store`, the launcher binds the whole private store at `/nix/store` and
   its state at `/nix/var/nix`, then sets `NIX_REMOTE=local`,
-  `sandbox = false`, an empty `build-users-group`, and `NIX_SSL_CERT_FILE`.
-  An app that links `libnix` (devenv) can evaluate and build into the private
-  store without a host Nix installation. `CRAM_PRIVATE_STORE` and
-  `CRAM_SYSTEM_STORE` force either mode.
+  `sandbox = false`, an empty `build-users-group`, `NIX_LOG_DIR` under
+  `$XDG_DATA_HOME/cram/var/log/nix`, and `NIX_SSL_CERT_FILE`. An app that links
+  `libnix` (devenv) can evaluate and build into the private store without a
+  host Nix installation. `CRAM_PRIVATE_STORE` and `CRAM_SYSTEM_STORE` force
+  either mode. Background GC stays off in this mode, because Nix builds paths
+  that cram's roots do not cover.
 
 ### Changed
 

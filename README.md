@@ -322,10 +322,14 @@ An app that carries Nix itself needs more: devenv links `libnix` and opens the
 store in process, so it must be able to write. When there is no system store
 (no `/nix/store`), the launcher instead binds the **whole** private store at
 `/nix/store` and its state at `/nix/var/nix`, and sets `NIX_REMOTE=local`,
-`sandbox = false`, an empty `build-users-group`, and `NIX_SSL_CERT_FILE` from
-the host's certificate bundle. The embedded Nix then evaluates and builds into
-the private store like a single-user installation. `bwrap` cannot mount a
-`/nix/store` that does not exist, so this mode uses `proot` on such a host.
+`sandbox = false`, an empty `build-users-group`, `NIX_LOG_DIR`, and
+`NIX_SSL_CERT_FILE` from the host's certificate bundle. Build logs go to
+`$XDG_DATA_HOME/cram/var/log/nix`, because the default `/nix/var/log/nix` sits
+outside both binds. Cram does not overwrite a `NIX_SSL_CERT_FILE` the host
+already sets, and appends any existing `NIX_CONFIG` after its own settings.
+The embedded Nix then evaluates and builds into the private store like a
+single-user installation. `bwrap` cannot mount a `/nix/store` that does not
+exist, so this mode uses `proot` on such a host.
 
 `CRAM_PRIVATE_STORE=1` forces this mode and `CRAM_SYSTEM_STORE=1` forces the
 per-path system mode, for testing or for hosts with an unusual layout. In
