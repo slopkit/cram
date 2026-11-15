@@ -343,6 +343,11 @@ Each installed app records its closure in `$XDG_DATA_HOME/cram/roots/
 <name>.roots`. `app gc` marks every registered app's transitive references live
 and deletes only unreachable paths older than the app's `--gc-max-age-days`.
 
+In private-store mode a manual `app gc` still has the same hazard: it plans
+from the same roots, which do not list the paths an embedded Nix builds, so it
+treats them as unreachable and deletes them once they pass
+`--gc-max-age-days`. Only the launcher's background sweep is disabled.
+
 ## Artifact format
 
 ```
