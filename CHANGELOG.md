@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The Rust minimum is 1.99.1, tracked by `rust-toolchain.toml`.
 - Bundled `proot` is 5.5.0 on x86_64, from upstream's static release. 5.4.0
   corrupts memory in multithreaded programs such as `cargo` and `lld` under the
   ptrace fallback. aarch64 keeps the 5.4.0 Alpine apk until upstream publishes
