@@ -364,6 +364,14 @@ crates/windows-launcher  WSL launcher (stub)
 The workspace pins its toolchain in `rust-toolchain.toml` (including the
 `x86_64-unknown-linux-musl` target used by `build-static`).
 
+`Cargo.toml` sets `rust-version = "1.99"` while `rust-toolchain.toml` pins
+1.99.1, and the gap is deliberate. The protector's clippy adapter (`backends.clippy`
+in `.protector/stack.nix`) still runs rustc 1.99.0, and Cargo refuses a crate
+whose `rust-version` is newer than its compiler, so raising the minimum to
+1.99.1 needs a newer clippy adapter first. The `rust-overlay` input in
+`devenv.yaml` must also know the pinned release, or `devenv shell` stops with
+`Stable 1.99.1 is not available`.
+
 A [devenv](https://devenv.sh) shell provides the toolchain and cargo-zigbuild:
 
 ```console
