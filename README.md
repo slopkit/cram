@@ -304,6 +304,14 @@ build`. On the default branch and on tags it also publishes the binaries to the
 `cram` package registry and pushes the suite's store paths to the SlopKit Attic
 cache, so consumers substitute instead of compiling.
 
+The check job compiles through [mr boxington](https://mr-boxington.jdx.dev/)
+(`mbx`), which restores compiler outputs from the shared cache server on omega
+(`https://mbx-cache.techtailors.net`, namespace `slopkit/cram`). The client is
+upstream's flake, pinned at `v1.30.0` in `devenv.yaml` and `devenv.lock` and
+built from source once per store, so `check` runs the same `mbx` locally; the
+`nix build` is not wrapped, since crane compiles inside the Nix sandbox and its
+paths are already in Attic.
+
 ### Private store
 
 On a host without a system `/nix/store`, the launcher extracts the closure into

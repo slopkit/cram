@@ -1,8 +1,21 @@
 let
   protector = builtins.getFlake (toString ./.protector);
 in
-{ pkgs, ... }:
+{
+  lib,
+  pkgs,
+  inputs,
+  ...
+}:
 
+let
+  # mr boxington (`mbx`) is packaged by upstream's flake and pinned at v1.30.0
+  # in devenv.yaml. A pin fixes the derivation, so the Nix store (or a binary
+  # cache) serves it after the first build; the same client on every machine
+  # matters because mbx keys each action by the exact client and compiler.
+  mbx = inputs.mbx.packages.${pkgs.stdenv.hostPlatform.system}.default or null;
+  build = if mbx != null then "mbx" else "cargo";
+in
 {
   # The Policy Stack lives in Protector's own flake at ./.protector; import its
   # shell module so the generated `protector` wrapper (pinned CLI, adapters,
@@ -20,7 +33,8 @@ in
   packages = [
     pkgs.cargo-zigbuild
     pkgs.gnutar
-  ];
+  ]
+  ++ lib.optional (mbx != null) mbx;
 
   scripts.build-static.exec = ''
     cargo zigbuild --release --locked \
@@ -37,7 +51,13 @@ in
     (cd dist && tar -czf cram-linux-x86_64.tar.gz cram cram-runtime)
   '';
 
-  scripts.check.exec = "cargo fmt --all -- --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked";
+  # `mbx` restores what another checkout, job, or runner already compiled; CI
+  # points it at the shared cache server.
+  scripts.check.exec = ''
+    cargo fmt --all -- --check
+    ${build} clippy --all-targets --locked -- -D warnings
+    ${build} test --locked
+  '';
 
   enterShell = ''
     echo "cram dev shell: 'check' runs fmt/clippy/test, 'build-static' cross-compiles static musl binaries, 'dist' packages release artifacts"
