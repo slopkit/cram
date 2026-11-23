@@ -389,13 +389,22 @@ minimum to 1.99.1 needs a newer clippy adapter first. The `rust-overlay` pin in
 `devenv.lock` must know the pinned release too, or `devenv shell` stops with
 `Stable 1.99.1 is not available`; `devenv update rust-overlay` moves the lock.
 
-A [devenv](https://devenv.sh) shell provides the toolchain and cargo-zigbuild:
+A [devenv](https://devenv.sh) shell provides the toolchain, cargo-zigbuild, and
+the pinned `mbx` client:
 
 ```console
 $ devenv shell          # or: direnv allow
+$ check                 # cargo fmt, clippy -D warnings, test
 $ cargo test
 $ build-static          # static musl binaries
 ```
+
+`check` runs clippy and the tests through `mbx`, the same client CI uses, so a
+dependency another checkout or job already compiled is restored instead of
+rebuilt. `mbx` only contacts the shared cache when `MBX_REMOTE_URL`,
+`MBX_REMOTE_NAMESPACE`, and `MBX_REMOTE_TOKEN` are set. CI takes the token from
+a masked variable and sets the URL and namespace itself in `.gitlab-ci.yml`; a
+shell without them builds with a local cache instead.
 
 ### Protector
 
