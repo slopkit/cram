@@ -36,6 +36,41 @@ variables:
     substituters = https://cache.nixos.org https://cache.slopkit.dev/slopkit
     trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= slopkit:dfZ4b/kTj11uHKYX9P0rESOJe7xUdfWnwP/Kw9Jnvm4=
 
+# Rust compilation cache: mr boxington (`mbx`) ships in the dev shell
+# (devenv.nix), so it is the client the `check` script already runs. It restores
+# compiler outputs from the cache server on omega
+# (`https://mbx-cache.techtailors.net`, nix-configs kubenix/services/mbx-cache.nix)
+# in namespace `slopkit/cram`, and a dependency is compiled once instead of once
+# per job and runner.
+#
+# A merge-request pipeline inherits the read-only `slopkit` group variable,
+# which is what mbx narrows itself to anyway; only a protected branch gets this
+# project's write token. A pipeline with neither builds with the local cache.
+#
+# `nix build` (the `build` job) is not wrapped: crane compiles inside the Nix
+# sandbox, where a shim cannot see the server, and its store paths already come
+# from the Attic cache.
+.mbx:
+  before_script:
+    - |
+      if [ -n "${MBX_CACHE_WRITE_TOKEN:-}" ]; then
+        export MBX_REMOTE_TOKEN="$MBX_CACHE_WRITE_TOKEN"
+        export MBX_REMOTE_MODE="read-write"
+      elif [ -n "${MBX_CACHE_TOKEN:-}" ]; then
+        export MBX_REMOTE_TOKEN="$MBX_CACHE_TOKEN"
+        export MBX_REMOTE_MODE="read-only"
+      fi
+      if [ -n "${MBX_REMOTE_TOKEN:-}" ]; then
+        export MBX_REMOTE_URL="https://mbx-cache.techtailors.net"
+        export MBX_REMOTE_NAMESPACE="slopkit/cram"
+        echo "mbx: remote cache $MBX_REMOTE_URL ($MBX_REMOTE_MODE)"
+      else
+        echo "mbx: no cache token in this pipeline; local cache only"
+      fi
+      # Cargo keeps the workspace `target/` that the job cache carries; the
+      # compile cache is the only thing shared.
+      export MBX_TARGET_VIEWS=0
+
 # The daily agency schedule (kit:guardian-review) does not build the CLI.
 check:
   stage: check
@@ -43,6 +78,8 @@ check:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
     - when: always
+  before_script:
+    - !reference [.mbx, before_script]
   script:
     - bash scripts/ci/check.sh
 

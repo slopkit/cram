@@ -8,3 +8,9 @@ inputs:
     inputs:
       nixpkgs:
         follows: nixpkgs
+  # Pinned mr boxington (`mbx`), the compilation cache `check` uses. Upstream
+  # builds it from source; the devenv.lock rev fixes the derivation, so the Nix
+  # store and any binary cache serve it after the first build. Its nixpkgs is
+  # not followed: the package expression is written against upstream's pin.
+  mbx:
+    url: github:jdx/mr-boxington/v1.30.0
