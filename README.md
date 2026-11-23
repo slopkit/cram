@@ -330,14 +330,10 @@ An app that carries Nix itself needs more: devenv links `libnix` and opens the
 store in process, so it must be able to write. When there is no system store
 (no `/nix/store`), the launcher instead binds the **whole** private store at
 `/nix/store` and its state at `/nix/var/nix`, and sets `NIX_REMOTE=local`,
-`sandbox = false`, an empty `build-users-group`, `NIX_LOG_DIR`, and
-`NIX_SSL_CERT_FILE` from the host's certificate bundle. Build logs go to
-`$XDG_DATA_HOME/cram/var/log/nix`, because the default `/nix/var/log/nix` sits
-outside both binds. Cram does not overwrite a `NIX_SSL_CERT_FILE` the host
-already sets, and appends any existing `NIX_CONFIG` after its own settings.
-The embedded Nix then evaluates and builds into the private store like a
-single-user installation. `bwrap` cannot mount a `/nix/store` that does not
-exist, so this mode uses `proot` on such a host.
+`sandbox = false`, an empty `build-users-group`, and `NIX_SSL_CERT_FILE` from
+the host's certificate bundle. The embedded Nix then evaluates and builds into
+the private store like a single-user installation. `bwrap` cannot mount a
+`/nix/store` that does not exist, so this mode uses `proot` on such a host.
 
 `CRAM_PRIVATE_STORE=1` forces this mode and `CRAM_SYSTEM_STORE=1` forces the
 per-path system mode, for testing or for hosts with an unusual layout. In
@@ -350,11 +346,6 @@ environment.
 Each installed app records its closure in `$XDG_DATA_HOME/cram/roots/
 <name>.roots`. `app gc` marks every registered app's transitive references live
 and deletes only unreachable paths older than the app's `--gc-max-age-days`.
-
-In private-store mode a manual `app gc` still has the same hazard: it plans
-from the same roots, which do not list the paths an embedded Nix builds, so it
-treats them as unreachable and deletes them once they pass
-`--gc-max-age-days`. Only the launcher's background sweep is disabled.
 
 ## Artifact format
 
@@ -389,13 +380,22 @@ minimum to 1.99.1 needs a newer clippy adapter first. The `rust-overlay` pin in
 `devenv.lock` must know the pinned release too, or `devenv shell` stops with
 `Stable 1.99.1 is not available`; `devenv update rust-overlay` moves the lock.
 
-A [devenv](https://devenv.sh) shell provides the toolchain and cargo-zigbuild:
+A [devenv](https://devenv.sh) shell provides the toolchain, cargo-zigbuild, and
+the pinned `mbx` client:
 
 ```console
 $ devenv shell          # or: direnv allow
+$ check                 # cargo fmt, clippy -D warnings, test
 $ cargo test
 $ build-static          # static musl binaries
 ```
+
+`check` runs clippy and the tests through `mbx`, the same client CI uses, so a
+dependency another checkout or job already compiled is restored instead of
+rebuilt. `mbx` only contacts the shared cache when `MBX_REMOTE_URL`,
+`MBX_REMOTE_NAMESPACE`, and `MBX_REMOTE_TOKEN` are set, as CI sets them from
+masked variables in `.gitlab-ci.yml`; a shell without them builds with a local
+cache instead.
 
 ### Protector
 
