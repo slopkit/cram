@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- The `release` component warns when it publishes an artifact but moves no
+  channel. An empty `website_project` used to log one line and pass, so apps
+  kept resolving the previous version. The job now prints a warning and exits
+  42, which `cram:release` accepts as `allow_failure`, so the pipeline turns
+  orange. An app with no update domain sets `website_optional: "true"`.
+
 - Private-store mode for apps that embed Nix. When the host has no
   `/nix/store`, the launcher binds the whole private store at `/nix/store` and
   its state at `/nix/var/nix`, then sets `NIX_REMOTE=local`,
