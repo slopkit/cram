@@ -23,6 +23,12 @@ spec:
     website_token:
       default: ""
       description: Name of the CI variable with write access to website_project
+    website_optional:
+      default: "false"
+      description: >-
+        "true" when this app deliberately has no update domain. Leave "false"
+        otherwise: an empty website_project then ends the release job with exit
+        code 42 (a warning), because the artifact is published but no channel moved
     push_token:
       default: ""
       description: Name of the CI variable with write access to this project (for bump)
@@ -86,8 +92,17 @@ cram:cache:
     - set -euo pipefail
     - |
       if [ -z "$[[ inputs.website_project ]]" ]; then
-        echo "website_project is empty; skipping channel pointers"
-        exit 0
+        if [ "$[[ inputs.website_optional ]]" = "true" ]; then
+          echo "website_project is empty and website_optional is true; no channel pointers written"
+          exit 0
+        fi
+        printf '\033[33;1m%s\033[0m\n' \
+          "WARNING: $[[ inputs.app ]] is published, but no update channel moved." \
+          "  website_project is empty, so no .well-known/cram pointer was written and installed apps keep resolving the previous version." \
+          "  Fix: set website_project and website_token on slopkit/cram/release in .gitlab-ci.yml," \
+          "  or set website_optional: \"true\" if this app has no update domain." \
+          "  Do not write the pointer files by hand."
+        exit 42
       fi
       name="$[[ inputs.website_token ]]"
       if [ -z "$name" ]; then
@@ -116,6 +131,10 @@ cram:cache:
 cram:release:
   stage: $[[ inputs.stage ]]
   tags: [nix]
+  # Exit 42 is "published, but no channel pointer was written": the job turns
+  # orange instead of red, because the artifact is already uploaded.
+  allow_failure:
+    exit_codes: 42
   rules:
     - if: $CI_COMMIT_TAG
   script:
