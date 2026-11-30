@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `CRAM_UPDATE_URL` overrides the update base baked into an artifact, so a
+  build can be released to and updated from a local target without changing
+  its bytes. The pinned public key still gates every update. `app update` is
+  now a no-op when the fetched artifact has the running artifact's fingerprint.
+  `cram_core::sign::ensure_dev_keypair` creates a development minisign keypair
+  on first use, for local builds that must stay fail-closed without a
+  production secret.
+
 - The `release` component warns when it publishes an artifact but moves no
   channel. An empty `website_project` used to log one line and pass, so apps
   kept resolving the previous version. The job now prints a warning and exits

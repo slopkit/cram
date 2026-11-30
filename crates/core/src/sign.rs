@@ -54,6 +54,33 @@ pub fn generate_keypair(secret_path: &Path, public_path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The secret and public key paths of the development keypair under `dir`.
+pub fn dev_key_paths(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    (dir.join("dev.sec"), dir.join("dev.pub"))
+}
+
+/// Ensure a development keypair exists under `dir`, generating it on first
+/// use, and return `(secret, public)` paths. Local builds sign with it and pin
+/// its public key, so `update` verification stays fail-closed without a
+/// production secret on the machine. An existing pair is never overwritten.
+pub fn ensure_dev_keypair(dir: &Path) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+    let (secret, public) = dev_key_paths(dir);
+    if secret.exists() && public.exists() {
+        return Ok((secret, public));
+    }
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    // Write to temporaries and rename, so a concurrent first run (two threads
+    // starting `cram dev` together) never observes a half-written pair.
+    let tmp_secret = dir.join(format!("dev.sec.{}.tmp", std::process::id()));
+    let tmp_public = dir.join(format!("dev.pub.{}.tmp", std::process::id()));
+    generate_keypair(&tmp_secret, &tmp_public)?;
+    std::fs::rename(&tmp_public, &public)
+        .with_context(|| format!("installing {}", public.display()))?;
+    std::fs::rename(&tmp_secret, &secret)
+        .with_context(|| format!("installing {}", secret.display()))?;
+    Ok((secret, public))
+}
+
 /// The base64 public key corresponding to a secret key file.
 pub fn public_key_of(secret_key: &Path) -> Result<String> {
     let sk = load_secret_key(secret_key)?;
@@ -130,5 +157,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (sk, pk) = write_unencrypted_keypair(dir.path());
         assert_eq!(public_key_of(&sk).unwrap(), pk);
+    }
+
+    #[test]
+    fn dev_keypair_is_created_once_and_signs() {
+        let dir = tempfile::tempdir().unwrap();
+        let keys = dir.path().join("keys");
+        let (sk, pk_file) = ensure_dev_keypair(&keys).unwrap();
+        assert!(sk.exists() && pk_file.exists());
+        let first = std::fs::read(&sk).unwrap();
+
+        // A second call reuses the pair instead of rotating it.
+        let (sk2, _) = ensure_dev_keypair(&keys).unwrap();
+        assert_eq!(sk2, sk);
+        assert_eq!(std::fs::read(&sk).unwrap(), first);
+
+        let pk = public_key_of(&sk).unwrap();
+        let signature = sign_fingerprint(&sk, "sha256:abc").unwrap();
+        verify_fingerprint(&[pk], "sha256:abc", &signature).unwrap();
     }
 }

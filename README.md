@@ -35,7 +35,7 @@ SBOM + notices; GitLab CI.
 
 Environment overrides: `CRAM_DATA_HOME`, `CRAM_CHANNEL`, `CRAM_VERSION`,
 `CRAM_MECHANISM`, `CRAM_BWRAP`, `CRAM_PROOT`, `CRAM_PRIVATE_STORE`,
-`CRAM_SYSTEM_STORE`, `CRAM_DEBUG`, `CRAM_QUIET`.
+`CRAM_SYSTEM_STORE`, `CRAM_UPDATE_URL`, `CRAM_DEBUG`, `CRAM_QUIET`.
 
 The runtime also sets `CRAM_SELF` for the launched app: the absolute path of
 the running artifact, so an app can run `$CRAM_SELF update` without being told
@@ -167,7 +167,11 @@ or an exact version:
 ```
 
 `CRAM_CHANNEL` and `CRAM_VERSION` override the file at load time; a version
-wins over a channel, and a missing file means the `stable` channel. The artifact
+wins over a channel, and a missing file means the `stable` channel.
+`CRAM_UPDATE_URL` replaces the base below at run time, so the exact artifact
+that ships to production can be pointed at a local release target; the pinned
+signing key still applies. An update whose fingerprint equals the running
+artifact's is a no-op. The artifact
 embeds the **base** `https://<domain>/.well-known/cram`. `app update` resolves
 the tracked ref beneath that base, fetching `<base>/channels/<name>` or
 `<base>/versions/<version>`. When the response is not itself an artifact, its
