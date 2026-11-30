@@ -100,7 +100,13 @@ it.
 [project]
 sign_key      = "CRAM_SIGN_KEY"        # CI file variable: minisign secret key
 website       = "slopkit/rig-website"  # GitLab project owning the app domain
-website_token = "CRAM_WEBSITE_TOKEN"   # CI variable: pipeline trigger token
+website_token = "CRAM_WEBSITE_TOKEN"   # env var holding a token with write access to `website`
+# website_optional = true              # this app has no update domain on purpose
+
+[release]                              # optional; every key has an env override
+# target = "gitlab"                    # or "local-dir"          (CRAM_RELEASE_TARGET)
+# dir    = ".cram/release"             # local-dir web root      (CRAM_RELEASE_DIR)
+# url    = "http://127.0.0.1:8080"     # local-dir served at     (CRAM_RELEASE_URL)
 
 [[app]]
 name     = "rig-runtime"
@@ -133,6 +139,37 @@ $ cram bump hello patch                     # 1.2.3 -> 1.2.4
 `cram bump <app> <major|minor|patch>` rewrites that app's `version` in place and
 prints the new version. The install's tracked update ref lives separately, in
 `$HOME/<app>/cram.json` (see [Update refs](#update-refs)).
+
+### Releasing
+
+`cram release` builds an app (or takes `--artifact`), publishes it to a
+**target**, and points the version and channel pointers at it. `cram promote`
+moves a channel to an already released version without rebuilding.
+
+```console
+$ cram release --app pot                                   # CI: gitlab target
+$ cram release --app pot --target local-dir --dir .cram/release --channel dev
+$ cram release --app pot --dry-run                         # print the plan only
+$ cram promote --app pot --version 0.5.0 --channel beta
+```
+
+- **`gitlab`** (default). Uploads `<app>-linux-amd64` to the project's generic
+  package registry (`CI_API_V4_URL`, `CI_PROJECT_ID`, `CI_JOB_TOKEN` or
+  `CRAM_GITLAB_TOKEN`) and commits `.well-known/cram/versions/<version>` and
+  `.well-known/cram/channels/<channel>` into the website project: `website` in
+  `[project]` or `CRAM_WEBSITE_PROJECT`, with the token named by
+  `website_token` or in `CRAM_WEBSITE_TOKEN`. It shells out to `curl` and `git`.
+  With no website project, the release exits 42 ("published, but no channel
+  moved") unless `website_optional` / `CRAM_WEBSITE_OPTIONAL=true`.
+- **`local-dir`**. Mirrors the same layout into a directory that stands in for
+  the update domain's web root, plus `artifacts/<app>/<version>/`. With a
+  `url`, pointers are URL pointers like production; without one they hold the
+  artifact itself, which the runtime also accepts.
+
+The version defaults to `--version`, then the `<app>-v<version>` tag in
+`CI_COMMIT_TAG`, then the artifact's, then `cram.toml`'s. The built artifact is
+always stamped with the released version, and a prebuilt `--artifact` whose
+name or version disagrees is refused.
 
 ### Signing
 

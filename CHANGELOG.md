@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `cram release` and `cram promote`: build, publish and move channel pointers
+  from the CLI, with `gitlab` (package registry upload plus website pointer
+  commit, the logic of the `release` component) and `local-dir` targets, set
+  in `cram.toml` `[release]` or by `CRAM_RELEASE_*` / `CRAM_WEBSITE_*`
+  environment variables. `--dry-run` prints the plan. The CI component does
+  not use them yet.
+
 - `CRAM_UPDATE_URL` overrides the update base baked into an artifact, so a
   build can be released to and updated from a local target without changing
   its bytes. The pinned public key still gates every update. `app update` is

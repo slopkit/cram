@@ -2,6 +2,7 @@
 
 #[allow(dead_code)]
 mod config;
+mod release;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
@@ -39,6 +40,10 @@ enum Command {
         #[arg(long, default_value = "cram.pub")]
         public: PathBuf,
     },
+    /// Build an app, publish it to a release target, and move its channel.
+    Release(Box<ReleaseArgs>),
+    /// Move a channel to an already released version.
+    Promote(PromoteArgs),
     /// Bump an app's version in cram.toml.
     Bump {
         #[arg(long, default_value = "cram.toml")]
@@ -50,6 +55,66 @@ enum Command {
 }
 
 #[derive(Args)]
+struct ReleaseArgs {
+    #[arg(long, default_value = "cram.toml")]
+    config: PathBuf,
+    /// App name in cram.toml.
+    #[arg(long)]
+    app: String,
+    /// Version to release. Defaults to the version in `CI_COMMIT_TAG`
+    /// (`<app>-v<version>`), then the artifact's, then cram.toml's.
+    #[arg(long)]
+    version: Option<String>,
+    /// Channel to move. Defaults to the app's first channel.
+    #[arg(long)]
+    channel: Option<String>,
+    /// Release target: `gitlab` (default) or `local-dir`. Also
+    /// `CRAM_RELEASE_TARGET` or `[release] target`.
+    #[arg(long, value_enum)]
+    target: Option<release::TargetKind>,
+    /// `local-dir`: directory that mirrors an update domain's web root. Also
+    /// `CRAM_RELEASE_DIR` or `[release] dir`.
+    #[arg(long)]
+    dir: Option<PathBuf>,
+    /// Release this prebuilt artifact instead of building one.
+    #[arg(long)]
+    artifact: Option<PathBuf>,
+    /// Where to keep the built artifact (default: a scratch directory).
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// minisign secret key file; overrides `[project] sign_key`.
+    #[arg(long)]
+    sign: Option<PathBuf>,
+    #[arg(long)]
+    runtime: Option<PathBuf>,
+    #[arg(long)]
+    bwrap: Option<PathBuf>,
+    #[arg(long)]
+    proot: Option<PathBuf>,
+    /// Print what would be published and exit; builds and uploads nothing.
+    #[arg(long)]
+    dry_run: bool,
+}
+
+#[derive(Args)]
+struct PromoteArgs {
+    #[arg(long, default_value = "cram.toml")]
+    config: PathBuf,
+    #[arg(long)]
+    app: String,
+    /// An already released version.
+    #[arg(long)]
+    version: String,
+    /// Channel to move. Defaults to the app's first channel.
+    #[arg(long)]
+    channel: Option<String>,
+    #[arg(long, value_enum)]
+    target: Option<release::TargetKind>,
+    #[arg(long)]
+    dir: Option<PathBuf>,
+}
+
+#[derive(Args, Default)]
 struct BuildArgs {
     /// Flake installable whose default output is the app closure.
     #[arg(long, conflicts_with = "devenv")]
@@ -145,6 +210,8 @@ fn run() -> Result<()> {
             );
             Ok(())
         }
+        Command::Release(args) => release_cmd(*args),
+        Command::Promote(args) => promote_cmd(args),
         Command::Bump { config, app, part } => bump(&config, &app, &part),
     }
 }
@@ -256,7 +323,7 @@ fn verify(path: &std::path::Path, pubkeys: &[String]) -> Result<()> {
 fn build(args: BuildArgs) -> Result<()> {
     match &args.config {
         Some(path) => build_from_config(&args, path),
-        None => build_one(&args, None, args.sign.clone(), None),
+        None => build_one(&args, None, args.sign.clone(), None, None),
     }
 }
 
@@ -292,7 +359,7 @@ fn build_from_config(args: &BuildArgs, path: &Path) -> Result<()> {
             .with_context(|| format!("creating output directory {}", args.output.display()))?;
     }
     for app in selected {
-        build_one(args, Some(app), sign.clone(), Some(&base_dir))?;
+        build_one(args, Some(app), sign.clone(), Some(&base_dir), None)?;
     }
     Ok(())
 }
@@ -387,6 +454,7 @@ fn build_one(
     app: Option<&config::App>,
     sign: Option<PathBuf>,
     base_dir: Option<&Path>,
+    version_override: Option<&str>,
 ) -> Result<()> {
     let output = match app {
         Some(app) if args.app.is_none() => args.output.join(&app.name),
@@ -404,7 +472,9 @@ fn build_one(
                 flake,
                 env,
                 app.name.clone(),
-                app.version.clone(),
+                version_override
+                    .map(str::to_string)
+                    .unwrap_or_else(|| app.version.clone()),
                 app.bin.clone(),
                 app.gc_max_age_days.unwrap_or(args.gc_max_age_days),
                 pick_process_manager(
@@ -473,6 +543,231 @@ fn build_one(
         manifest.to_json_bytes_pretty()?.len()
     );
     Ok(())
+}
+
+fn env_nonempty(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+}
+
+fn find_app<'a>(cfg: &'a config::Config, name: &str, path: &Path) -> Result<&'a config::App> {
+    cfg.apps
+        .iter()
+        .find(|a| a.name == name)
+        .with_context(|| format!("no app named `{name}` in {}", path.display()))
+}
+
+/// Pick and configure the release target: flag, then environment, then
+/// `cram.toml`, then `gitlab`.
+fn resolve_target(
+    cfg: &config::Config,
+    kind: Option<release::TargetKind>,
+    dir: Option<&Path>,
+    base_dir: &Path,
+) -> Result<Box<dyn release::Target>> {
+    use release::{Gitlab, GitlabAuth, LocalDir, TargetKind, Website};
+    let kind = match kind {
+        Some(kind) => kind,
+        None => match env_nonempty("CRAM_RELEASE_TARGET").or_else(|| cfg.release.target.clone()) {
+            Some(name) => TargetKind::parse(&name)?,
+            None => TargetKind::Gitlab,
+        },
+    };
+    match kind {
+        TargetKind::LocalDir => {
+            let dir = dir
+                .map(Path::to_path_buf)
+                .or_else(|| env_nonempty("CRAM_RELEASE_DIR").map(PathBuf::from))
+                .or_else(|| {
+                    cfg.release
+                        .dir
+                        .as_deref()
+                        .map(|d| resolve_local_path(d, base_dir))
+                })
+                .context("the local-dir target needs --dir, CRAM_RELEASE_DIR or [release] dir")?;
+            let url = env_nonempty("CRAM_RELEASE_URL").or_else(|| cfg.release.url.clone());
+            Ok(Box::new(LocalDir { dir, url }))
+        }
+        TargetKind::Gitlab => {
+            let need = |name: &str| {
+                env_nonempty(name).with_context(|| {
+                    format!("the gitlab target needs ${name} (it is set in GitLab CI)")
+                })
+            };
+            let (api_url, project_id, server_host) = (
+                need("CI_API_V4_URL")?,
+                need("CI_PROJECT_ID")?,
+                need("CI_SERVER_HOST")?,
+            );
+            let auth = match (
+                env_nonempty("CI_JOB_TOKEN"),
+                env_nonempty("CRAM_GITLAB_TOKEN"),
+            ) {
+                (Some(token), _) => GitlabAuth::Job(token),
+                (None, Some(token)) => GitlabAuth::Private(token),
+                (None, None) => {
+                    bail!("the gitlab target needs $CI_JOB_TOKEN or $CRAM_GITLAB_TOKEN")
+                }
+            };
+            let project =
+                env_nonempty("CRAM_WEBSITE_PROJECT").or_else(|| cfg.project.website.clone());
+            let website = match project {
+                None => None,
+                Some(project) => {
+                    let token = match cfg.project.website_token.as_deref() {
+                        Some(var) => env_nonempty(var).with_context(|| {
+                            format!("website_token names ${var}, but it is not set")
+                        })?,
+                        None => env_nonempty("CRAM_WEBSITE_TOKEN").with_context(|| {
+                            format!("writing pointers to {project} needs $CRAM_WEBSITE_TOKEN")
+                        })?,
+                    };
+                    Some(Website {
+                        project,
+                        token,
+                        clone_url: env_nonempty("CRAM_WEBSITE_URL"),
+                        branch: env_nonempty("CRAM_WEBSITE_BRANCH")
+                            .unwrap_or_else(|| "main".to_string()),
+                    })
+                }
+            };
+            let website_optional = match env_nonempty("CRAM_WEBSITE_OPTIONAL") {
+                Some(value) => value == "true",
+                None => cfg.project.website_optional.unwrap_or(false),
+            };
+            Ok(Box::new(Gitlab {
+                api_url,
+                project_id,
+                server_host,
+                auth,
+                website,
+                website_optional,
+            }))
+        }
+    }
+}
+
+fn finish(outcome: release::Outcome, app: &str) -> Result<()> {
+    if outcome == release::Outcome::NoChannel {
+        eprintln!("{}", release::no_channel_warning(app));
+        std::process::exit(release::EXIT_NO_CHANNEL);
+    }
+    Ok(())
+}
+
+fn release_cmd(args: ReleaseArgs) -> Result<()> {
+    let cfg = config::load(&args.config)?;
+    let base_dir = manifest_base_dir(&args.config);
+    let app = find_app(&cfg, &args.app, &args.config)?;
+
+    let artifact_manifest = args
+        .artifact
+        .as_deref()
+        .map(artifact::read_manifest_from_path)
+        .transpose()?;
+    let version = args
+        .version
+        .clone()
+        .or_else(|| {
+            env_nonempty("CI_COMMIT_TAG")
+                .as_deref()
+                .and_then(release::version_from_tag)
+                .map(str::to_string)
+        })
+        .or_else(|| artifact_manifest.as_ref().map(|m| m.version.clone()))
+        .unwrap_or_else(|| app.version.clone());
+    let channel = args
+        .channel
+        .clone()
+        .unwrap_or_else(|| app.release_channel().to_string());
+    release::check_name("app name", &app.name)?;
+    release::check_name("version", &version)?;
+    release::check_name("channel", &channel)?;
+
+    let target = resolve_target(&cfg, args.target, args.dir.as_deref(), &base_dir)?;
+    if args.dry_run {
+        eprintln!(
+            "cram: would release {} {version} to channel {channel}",
+            app.name
+        );
+        for line in target.describe(&app.name, &version, &channel) {
+            eprintln!("  {line}");
+        }
+        return Ok(());
+    }
+
+    let scratch;
+    let artifact_path = match &args.artifact {
+        Some(path) => path.clone(),
+        None => {
+            let path = match &args.output {
+                Some(path) => path.clone(),
+                None => {
+                    scratch = tempfile::tempdir().context("creating a scratch directory")?;
+                    scratch.path().join(release::artifact_file_name(&app.name))
+                }
+            };
+            let sign = match &args.sign {
+                Some(path) => Some(path.clone()),
+                None => cfg
+                    .project
+                    .sign_key
+                    .as_deref()
+                    .map(resolve_sign_path)
+                    .transpose()?,
+            };
+            let build_args = BuildArgs {
+                config: Some(args.config.clone()),
+                app: Some(app.name.clone()),
+                output: path.clone(),
+                runtime: args.runtime.clone(),
+                bwrap: args.bwrap.clone(),
+                proot: args.proot.clone(),
+                gc_max_age_days: 30,
+                ..Default::default()
+            };
+            build_one(
+                &build_args,
+                Some(app),
+                sign,
+                Some(&base_dir),
+                Some(&version),
+            )?;
+            path
+        }
+    };
+
+    let built = artifact::read_manifest_from_path(&artifact_path)?;
+    if built.name != app.name || built.version != version {
+        bail!(
+            "{} is {} {}, but the release is {} {version}",
+            artifact_path.display(),
+            built.name,
+            built.version,
+            app.name
+        );
+    }
+    let outcome = target.publish(&app.name, &version, &channel, &artifact_path)?;
+    eprintln!("cram: released {} {version} (channel {channel})", app.name);
+    finish(outcome, &app.name)
+}
+
+fn promote_cmd(args: PromoteArgs) -> Result<()> {
+    let cfg = config::load(&args.config)?;
+    let base_dir = manifest_base_dir(&args.config);
+    let app = find_app(&cfg, &args.app, &args.config)?;
+    let channel = args
+        .channel
+        .clone()
+        .unwrap_or_else(|| app.release_channel().to_string());
+    release::check_name("version", &args.version)?;
+    release::check_name("channel", &channel)?;
+    let target = resolve_target(&cfg, args.target, args.dir.as_deref(), &base_dir)?;
+    let outcome = target.promote(&app.name, &args.version, &channel)?;
+    eprintln!(
+        "cram: {} {} is now on channel {channel}",
+        app.name, args.version
+    );
+    finish(outcome, &app.name)
 }
 
 fn default_runtime() -> Result<PathBuf> {
