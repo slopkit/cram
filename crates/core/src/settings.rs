@@ -3,6 +3,9 @@
 //! An installed app records which update `Ref` it tracks in
 //! `$HOME/<app>/cram.json`. The `CRAM_CHANNEL` and `CRAM_VERSION` environment
 //! variables override the file at load time (version wins over channel).
+//! `CRAM_UPDATE_URL` likewise overrides the update base baked into the
+//! manifest, so a build can be exercised against a local release target
+//! without changing its bytes.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -94,6 +97,17 @@ pub fn load_from(home: &Path, app: &str) -> Result<Settings> {
     }
 
     Ok(settings)
+}
+
+/// The update base from `CRAM_UPDATE_URL`, if set and non-empty. It replaces
+/// the manifest's `update.base`; signature pinning still applies, so an
+/// override can redirect where updates come from but not whom they must be
+/// signed by.
+pub fn update_base_override() -> Option<String> {
+    std::env::var("CRAM_UPDATE_URL")
+        .ok()
+        .map(|url| url.trim().trim_end_matches('/').to_string())
+        .filter(|url| !url.is_empty())
 }
 
 /// Save settings for `app` to `$HOME`.

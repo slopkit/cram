@@ -35,7 +35,7 @@ SBOM + notices; GitLab CI.
 
 Environment overrides: `CRAM_DATA_HOME`, `CRAM_CHANNEL`, `CRAM_VERSION`,
 `CRAM_MECHANISM`, `CRAM_BWRAP`, `CRAM_PROOT`, `CRAM_PRIVATE_STORE`,
-`CRAM_SYSTEM_STORE`, `CRAM_DEBUG`, `CRAM_QUIET`.
+`CRAM_SYSTEM_STORE`, `CRAM_UPDATE_URL`, `CRAM_DEBUG`, `CRAM_QUIET`.
 
 The runtime also sets `CRAM_SELF` for the launched app: the absolute path of
 the running artifact, so an app can run `$CRAM_SELF update` without being told
@@ -100,7 +100,13 @@ it.
 [project]
 sign_key      = "CRAM_SIGN_KEY"        # CI file variable: minisign secret key
 website       = "slopkit/rig-website"  # GitLab project owning the app domain
-website_token = "CRAM_WEBSITE_TOKEN"   # CI variable: pipeline trigger token
+website_token = "CRAM_WEBSITE_TOKEN"   # env var holding a token with write access to `website`
+# website_optional = true              # this app has no update domain on purpose
+
+[release]                              # optional; every key has an env override
+# target = "gitlab"                    # or "local-dir"          (CRAM_RELEASE_TARGET)
+# dir    = ".cram/release"             # local-dir web root      (CRAM_RELEASE_DIR)
+# url    = "http://127.0.0.1:8080"     # local-dir served at     (CRAM_RELEASE_URL)
 
 [[app]]
 name     = "rig-runtime"
@@ -133,6 +139,77 @@ $ cram bump hello patch                     # 1.2.3 -> 1.2.4
 `cram bump <app> <major|minor|patch>` rewrites that app's `version` in place and
 prints the new version. The install's tracked update ref lives separately, in
 `$HOME/<app>/cram.json` (see [Update refs](#update-refs)).
+
+### Releasing
+
+`cram release` builds an app (or takes `--artifact`), publishes it to a
+**target**, and points the version and channel pointers at it. `cram promote`
+moves a channel to an already released version without rebuilding.
+
+```console
+$ cram release --app pot                                   # CI: gitlab target
+$ cram release --app pot --target local-dir --dir .cram/release --channel dev
+$ cram release --app pot --dry-run                         # print the plan only
+$ cram promote --app pot --version 0.5.0 --channel beta
+```
+
+- **`gitlab`** (default). Uploads `<app>-linux-amd64` to the project's generic
+  package registry (`CI_API_V4_URL`, `CI_PROJECT_ID`, `CI_JOB_TOKEN` or
+  `CRAM_GITLAB_TOKEN`) and commits `.well-known/cram/versions/<version>` and
+  `.well-known/cram/channels/<channel>` into the website project: `website` in
+  `[project]` or `CRAM_WEBSITE_PROJECT`, with the token named by
+  `website_token` or in `CRAM_WEBSITE_TOKEN`. It shells out to `curl` and `git`.
+  With no website project, the release exits 42 ("published, but no channel
+  moved") unless `website_optional` / `CRAM_WEBSITE_OPTIONAL=true`.
+- **`local-dir`**. Mirrors the same layout into a directory that stands in for
+  the update domain's web root, plus `artifacts/<app>/<version>/`. With a
+  `url`, pointers are URL pointers like production; without one they hold the
+  artifact itself, which the runtime also accepts.
+
+The version defaults to `--version`, then the `<app>-v<version>` tag in
+`CI_COMMIT_TAG`, then the artifact's, then `cram.toml`'s. The built artifact is
+always stamped with the released version, and a prebuilt `--artifact` whose
+name or version disagrees is refused.
+
+### Local development loop
+
+`cram dev` is `cram release --target local-dir` on every change, plus a local
+server and a PATH shim, so an app built from your working tree is what runs in
+your shell, with the real release and `update` path underneath.
+
+```console
+$ cram dev                      # inside the project that has cram.toml
+$ cram dev --once               # build and release once, no watching or server
+$ export PATH="$CRAM_DEV_HOME/bin:$PATH"
+$ pot --version                 # the latest local build
+```
+
+- It watches git-tracked files (polled, debounced, one build at a time; edits
+  made during a build coalesce into one follow-up) and releases
+  `<version>-dev.N` to the `dev` channel, signed with a development key that
+  is created on first use. The last 5 versions are kept (`CRAM_DEV_KEEP`).
+  Dev builds use the host's `bwrap`/`proot`; `--bwrap`/`--proot` or
+  `CRAM_DEV_BWRAP`/`CRAM_DEV_PROOT` embed them.
+- State is under `$CRAM_DEV_HOME` (default `$XDG_DATA_HOME/cram/dev/<hash of
+  the project path>`, so checkouts never collide): `bin/<app>` shims,
+  `keys/`, and per app `target/` (the served release target), `current`,
+  `build.log`, `status.json`.
+- The `bin/<app>` shim runs the latest build with `CRAM_CHANNEL=dev` and
+  `CRAM_UPDATE_URL` pointing at the local server, so `<app> update` exercises
+  the production update path against the local release. Until a build has been
+  attempted there is no shim, so PATH falls through to an installed release.
+- A failed build unpublishes the `dev` channel and leaves the shim failing
+  loudly with the log path, instead of running a stale build. `status.json`
+  holds `state` (`building`, `ok`, `failed`), the version and the error.
+- `cram serve <dir>` serves any `local-dir` target over HTTP on loopback.
+  The target also keeps `release.json` (version, artifact, sha256, url) for
+  installer scripts.
+
+In a devenv project, import `nix/devenv-module.nix` (also
+`devenvModules.default`): it runs `cram dev` as the `cram-dev` process, sets
+`CRAM_DEV_HOME` under the devenv state, and prepends its `bin` to PATH. Importing
+it is the opt-in; `cram.dev.enable = false` turns it off, and `cram.dev.root` is
+the checkout to watch when the devenv root is not the project (a stack).
 
 ### Signing
 
@@ -167,7 +244,11 @@ or an exact version:
 ```
 
 `CRAM_CHANNEL` and `CRAM_VERSION` override the file at load time; a version
-wins over a channel, and a missing file means the `stable` channel. The artifact
+wins over a channel, and a missing file means the `stable` channel.
+`CRAM_UPDATE_URL` replaces the base below at run time, so the exact artifact
+that ships to production can be pointed at a local release target; the pinned
+signing key still applies. An update whose fingerprint equals the running
+artifact's is a no-op. The artifact
 embeds the **base** `https://<domain>/.well-known/cram`. `app update` resolves
 the tracked ref beneath that base, fetching `<base>/channels/<name>` or
 `<base>/versions/<version>`. When the response is not itself an artifact, its

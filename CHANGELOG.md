@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `cram dev`: watch a project's git-tracked files, release `<version>-dev.N`
+  to a local `dev` channel through the same path as `cram release`, serve it
+  on loopback, and keep a `$CRAM_DEV_HOME/bin/<app>` shim on the latest build
+  (a failed build unpublishes the channel and makes the shim fail loudly).
+  `cram serve <dir>` serves a local-dir target. `nix/devenv-module.nix`
+  (`devenvModules.default`) runs it as a devenv process. The local-dir target
+  writes `release.json` for installer scripts.
+
+- `cram release` and `cram promote`: build, publish and move channel pointers
+  from the CLI, with `gitlab` (package registry upload plus website pointer
+  commit, the logic of the `release` component) and `local-dir` targets, set
+  in `cram.toml` `[release]` or by `CRAM_RELEASE_*` / `CRAM_WEBSITE_*`
+  environment variables. `--dry-run` prints the plan.
+
+- `CRAM_UPDATE_URL` overrides the update base baked into an artifact, so a
+  build can be released to and updated from a local target without changing
+  its bytes. The pinned public key still gates every update. `app update` is
+  now a no-op when the fetched artifact has the running artifact's fingerprint.
+  `cram_core::sign::ensure_dev_keypair` creates a development minisign keypair
+  on first use, for local builds that must stay fail-closed without a
+  production secret.
+
 - The `release` component warns when it publishes an artifact but moves no
   channel. An empty `website_project` used to log one line and pass, so apps
   kept resolving the previous version. The job now prints a warning and exits
@@ -24,6 +46,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The `release` CI component's `cram:release` and `cram:promote` jobs now call
+  `cram release` and `cram promote` instead of inlining the upload and pointer
+  shell. Behavior is the same (exit 42 when no channel moves, a rebase-retry on
+  a racing pointer push), with one correction: the artifact is now built with
+  the released version (the tag's), where it used the `cram.toml` version.
+  `[project] website` in `cram.toml` is used when the `website_project` input
+  is empty. `cram:bump` is unchanged.
 - The Rust minimum is 1.99; `rust-toolchain.toml` pins 1.99.1.
 - Bundled `proot` is 5.5.0 on x86_64, from upstream's static release. 5.4.0
   corrupts memory in multithreaded programs such as `cargo` and `lld` under the

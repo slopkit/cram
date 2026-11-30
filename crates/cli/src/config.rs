@@ -9,6 +9,8 @@ use std::path::Path;
 pub struct Config {
     #[serde(default)]
     pub project: Project,
+    #[serde(default)]
+    pub release: Release,
     #[serde(rename = "app", default)]
     pub apps: Vec<App>,
 }
@@ -18,6 +20,23 @@ pub struct Project {
     pub sign_key: Option<String>,
     pub website: Option<String>,
     pub website_token: Option<String>,
+    /// `true` when the app deliberately has no update domain, so a release
+    /// that writes no channel pointer is not a warning.
+    pub website_optional: Option<bool>,
+}
+
+/// Where `cram release` publishes. Every key can be overridden by the
+/// environment (`CRAM_RELEASE_TARGET`, `CRAM_RELEASE_DIR`, `CRAM_RELEASE_URL`).
+#[derive(Debug, Default, Deserialize)]
+pub struct Release {
+    /// `gitlab` (the default) or `local-dir`.
+    pub target: Option<String>,
+    /// `local-dir`: the directory that mirrors an update domain's web root.
+    pub dir: Option<String>,
+    /// `local-dir`: base URL the directory is served at. With it, channel and
+    /// version files are URL pointers like production; without it they hold
+    /// the artifact itself.
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

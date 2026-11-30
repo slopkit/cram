@@ -6,6 +6,10 @@
 //! Integrity (fingerprint and NAR hashes) is always enforced. Signature
 //! verification (minisign) is required whenever the app pins a public key;
 //! `--skip-signature` opts out of that authenticity check only.
+//!
+//! `CRAM_UPDATE_URL` overrides the manifest's update base (see
+//! [`settings::update_base_override`]), and an update whose fingerprint equals
+//! the running artifact's is a no-op rather than a rewrite.
 
 use crate::artifact;
 use crate::http::{HttpClient, NetHttpClient};
@@ -37,7 +41,8 @@ pub fn run(self_path: &Path, manifest: &Manifest, opts: &UpdateOptions) -> Resul
         None => settings::load(&manifest.name)?.reference(),
     };
 
-    let bytes = fetch_update(&spec.base, &reference)?;
+    let base = settings::update_base_override().unwrap_or_else(|| spec.base.clone());
+    let bytes = fetch_update(&base, &reference)?;
 
     let mut cursor = Cursor::new(&bytes);
     let new_manifest =
@@ -72,6 +77,17 @@ pub fn run(self_path: &Path, manifest: &Manifest, opts: &UpdateOptions) -> Resul
         if let Some(public_key) = &spec.public_key {
             verify_update_signature(public_key, &recomputed, &new_manifest)?;
         }
+    }
+
+    // Same fingerprint means same name, version and payload: nothing to do.
+    if new_manifest.fingerprint == manifest.fingerprint {
+        if std::env::var_os("CRAM_QUIET").is_none() {
+            eprintln!(
+                "cram: {} {} is already up to date",
+                manifest.name, manifest.version
+            );
+        }
+        return Ok(());
     }
 
     replace(self_path, &bytes)?;
@@ -236,6 +252,16 @@ mod tests {
         }
     }
 
+    /// The currently running app: same shape as an update, one version behind,
+    /// so a fetched update is never mistaken for "already up to date".
+    fn installed_with_update(url: &str) -> Manifest {
+        let mut manifest = manifest_with_update(url);
+        manifest.version = "0.9.0".into();
+        manifest.fingerprint =
+            crate::manifest::fingerprint(&manifest.name, &manifest.version, &manifest.payload);
+        manifest
+    }
+
     fn artifact_bytes(manifest: &Manifest) -> Vec<u8> {
         use zip::write::SimpleFileOptions;
         use zip::CompressionMethod;
@@ -285,10 +311,26 @@ mod tests {
         let src = dir.path().join("demo-new");
         std::fs::write(&src, &bytes).unwrap();
 
-        let manifest = manifest_with_update(&format!("file://{}", src.display()));
+        let manifest = installed_with_update(&format!("file://{}", src.display()));
         run(&self_path, &manifest, &stable()).unwrap();
 
         assert_eq!(std::fs::read(&self_path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn unchanged_fingerprint_is_a_noop() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_path = dir.path().join("demo");
+        std::fs::write(&self_path, b"running binary").unwrap();
+
+        // The "update" is byte-for-byte the same release as the running app.
+        let bytes = artifact_bytes(&manifest_with_update(""));
+        let src = dir.path().join("demo-new");
+        std::fs::write(&src, &bytes).unwrap();
+
+        let manifest = manifest_with_update(&format!("file://{}", src.display()));
+        run(&self_path, &manifest, &stable()).unwrap();
+        assert_eq!(std::fs::read(&self_path).unwrap(), b"running binary");
     }
 
     #[test]
@@ -331,7 +373,7 @@ mod tests {
         let src = dir.path().join("demo-new");
         std::fs::write(&src, &bytes).unwrap();
 
-        let mut installed = manifest_with_update(&format!("file://{}", src.display()));
+        let mut installed = installed_with_update(&format!("file://{}", src.display()));
         installed.update.as_mut().unwrap().public_key = Some(pk);
         run(&self_path, &installed, &stable()).unwrap();
         assert_eq!(std::fs::read(&self_path).unwrap(), bytes);
@@ -347,7 +389,7 @@ mod tests {
         let src = dir.path().join("demo-new");
         std::fs::write(&src, &bytes).unwrap();
 
-        let mut installed = manifest_with_update(&format!("file://{}", src.display()));
+        let mut installed = installed_with_update(&format!("file://{}", src.display()));
         installed.update.as_mut().unwrap().public_key = Some(pk);
         assert!(run(&self_path, &installed, &stable()).is_err());
     }
@@ -369,7 +411,7 @@ mod tests {
         let src = dir.path().join("demo-new");
         std::fs::write(&src, &bytes).unwrap();
 
-        let mut installed = manifest_with_update(&format!("file://{}", src.display()));
+        let mut installed = installed_with_update(&format!("file://{}", src.display()));
         installed.update.as_mut().unwrap().public_key = Some(pk);
         assert!(run(&self_path, &installed, &stable()).is_err());
     }
@@ -400,7 +442,7 @@ mod tests {
         let src = dir.path().join("demo-new");
         std::fs::write(&src, &bytes).unwrap();
 
-        let installed = manifest_with_update(&format!("file://{}", src.display()));
+        let installed = installed_with_update(&format!("file://{}", src.display()));
         let opts = UpdateOptions {
             reference: Some(settings::Ref::Channel("stable".into())),
             skip_signature: true,
@@ -435,7 +477,7 @@ mod tests {
         let src = dir.path().join("demo-new");
         std::fs::write(&src, &bytes).unwrap();
 
-        let installed = manifest_with_update(&format!("file://{}", src.display()));
+        let installed = installed_with_update(&format!("file://{}", src.display()));
         let opts = UpdateOptions {
             reference: Some(settings::Ref::Channel("stable".into())),
             skip_signature: true,
@@ -486,7 +528,7 @@ mod tests {
             }
         });
 
-        let manifest = manifest_with_update(&base);
+        let manifest = installed_with_update(&base);
         run(
             &self_path,
             &manifest,
@@ -512,7 +554,7 @@ mod tests {
         let src = dir.path().join("demo-new");
         std::fs::write(&src, &bytes).unwrap();
 
-        let mut installed = manifest_with_update(&format!("file://{}", src.display()));
+        let mut installed = installed_with_update(&format!("file://{}", src.display()));
         installed.update.as_mut().unwrap().public_key = Some("RWxxx".into());
         assert!(run(&self_path, &installed, &stable()).is_err());
         assert_eq!(std::fs::read(&self_path).unwrap(), b"old binary");

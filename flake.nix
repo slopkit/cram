@@ -90,6 +90,9 @@
     {
       packages = nixpkgs.lib.genAttrs systems mkPackages;
 
+      # `cram dev` as a devenv process; see the header of the module.
+      devenvModules.default = ./nix/devenv-module.nix;
+
       apps = nixpkgs.lib.genAttrs systems (system: {
         default = {
           type = "app";
