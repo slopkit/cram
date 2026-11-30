@@ -171,6 +171,46 @@ The version defaults to `--version`, then the `<app>-v<version>` tag in
 always stamped with the released version, and a prebuilt `--artifact` whose
 name or version disagrees is refused.
 
+### Local development loop
+
+`cram dev` is `cram release --target local-dir` on every change, plus a local
+server and a PATH shim, so an app built from your working tree is what runs in
+your shell, with the real release and `update` path underneath.
+
+```console
+$ cram dev                      # inside the project that has cram.toml
+$ cram dev --once               # build and release once, no watching or server
+$ export PATH="$CRAM_DEV_HOME/bin:$PATH"
+$ pot --version                 # the latest local build
+```
+
+- It watches git-tracked files (polled, debounced, one build at a time; edits
+  made during a build coalesce into one follow-up) and releases
+  `<version>-dev.N` to the `dev` channel, signed with a development key that
+  is created on first use. The last 5 versions are kept (`CRAM_DEV_KEEP`).
+  Dev builds use the host's `bwrap`/`proot`; `--bwrap`/`--proot` or
+  `CRAM_DEV_BWRAP`/`CRAM_DEV_PROOT` embed them.
+- State is under `$CRAM_DEV_HOME` (default `$XDG_DATA_HOME/cram/dev/<hash of
+  the project path>`, so checkouts never collide): `bin/<app>` shims,
+  `keys/`, and per app `target/` (the served release target), `current`,
+  `build.log`, `status.json`.
+- The `bin/<app>` shim runs the latest build with `CRAM_CHANNEL=dev` and
+  `CRAM_UPDATE_URL` pointing at the local server, so `<app> update` exercises
+  the production update path against the local release. Until a build has been
+  attempted there is no shim, so PATH falls through to an installed release.
+- A failed build unpublishes the `dev` channel and leaves the shim failing
+  loudly with the log path, instead of running a stale build. `status.json`
+  holds `state` (`building`, `ok`, `failed`), the version and the error.
+- `cram serve <dir>` serves any `local-dir` target over HTTP on loopback.
+  The target also keeps `release.json` (version, artifact, sha256, url) for
+  installer scripts.
+
+In a devenv project, import `nix/devenv-module.nix` (also
+`devenvModules.default`): it runs `cram dev` as the `cram-dev` process, sets
+`CRAM_DEV_HOME` under the devenv state, and prepends its `bin` to PATH. Importing
+it is the opt-in; `cram.dev.enable = false` turns it off, and `cram.dev.root` is
+the checkout to watch when the devenv root is not the project (a stack).
+
 ### Signing
 
 ```console

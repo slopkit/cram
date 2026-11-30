@@ -17,6 +17,8 @@ serde_json.workspace = true
 toml = "0.8"
 toml_edit = "0.22"
 tempfile = "3"
+sha2.workspace = true
+hex.workspace = true
 cram-core = { path = "../core" }
 cram-adapter-devenv = { path = "../adapter-devenv" }
 

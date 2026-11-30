@@ -109,11 +109,44 @@ impl LocalDir {
     }
 }
 
+impl LocalDir {
+    /// `release.json` at the web root describes the latest release published
+    /// here: enough for an installer script to pin the artifact and check its
+    /// hash. `artifact` is relative to `artifacts/`.
+    fn write_release_json(
+        &self,
+        app: &str,
+        version: &str,
+        channel: &str,
+        artifact: &Path,
+    ) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let mut file = std::fs::File::open(artifact)
+            .with_context(|| format!("reading {}", artifact.display()))?;
+        let mut hasher = Sha256::new();
+        std::io::copy(&mut file, &mut hasher)?;
+        let rel = Self::artifact_rel(app, version);
+        let json = serde_json::json!({
+            "app": app,
+            "version": version,
+            "channel": channel,
+            "artifact": rel.strip_prefix("artifacts/").unwrap_or(&rel),
+            "sha256": hex::encode(hasher.finalize()),
+            "url": self.url.as_ref().map(|u| format!("{}/{rel}", u.trim_end_matches('/'))),
+        });
+        atomic_write(
+            &self.dir.join("release.json"),
+            &serde_json::to_vec_pretty(&json)?,
+        )
+    }
+}
+
 impl Target for LocalDir {
     fn publish(&self, app: &str, version: &str, channel: &str, artifact: &Path) -> Result<Outcome> {
         let dest = self.dir.join(Self::artifact_rel(app, version));
         atomic_copy(artifact, &dest)?;
         self.write_pointers(app, version, channel)?;
+        self.write_release_json(app, version, channel, &dest)?;
         Ok(Outcome::ChannelMoved)
     }
 
@@ -502,6 +535,15 @@ mod tests {
         assert!(root
             .join("artifacts/demo/0.1.0-dev.1/demo-linux-amd64")
             .is_file());
+        let release: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join("release.json")).unwrap()).unwrap();
+        assert_eq!(release["version"], "0.1.0-dev.1");
+        assert_eq!(release["artifact"], "demo/0.1.0-dev.1/demo-linux-amd64");
+        // sha256("ARTIFACT")
+        assert_eq!(
+            release["sha256"],
+            "7fbd7ef36fdd97293aa5b3bcd597146101d3ea9a12b271ed0c88bdca25b63d12"
+        );
     }
 
     #[test]

@@ -2,7 +2,9 @@
 
 #[allow(dead_code)]
 mod config;
+mod dev;
 mod release;
+mod serve;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
@@ -44,6 +46,16 @@ enum Command {
     Release(Box<ReleaseArgs>),
     /// Move a channel to an already released version.
     Promote(PromoteArgs),
+    /// Rebuild and release to a local target on every change, keeping a
+    /// `bin/<app>` shim on `$CRAM_DEV_HOME` pointing at the latest build.
+    Dev(Box<DevArgs>),
+    /// Serve a `local-dir` release target over HTTP on loopback.
+    Serve {
+        /// The target directory (its web root).
+        dir: PathBuf,
+        #[arg(long)]
+        port: Option<u16>,
+    },
     /// Bump an app's version in cram.toml.
     Bump {
         #[arg(long, default_value = "cram.toml")]
@@ -94,6 +106,37 @@ struct ReleaseArgs {
     /// Print what would be published and exit; builds and uploads nothing.
     #[arg(long)]
     dry_run: bool,
+}
+
+#[derive(Args)]
+struct DevArgs {
+    #[arg(long, default_value = "cram.toml")]
+    config: PathBuf,
+    /// Only this app (repeatable). Defaults to every app in cram.toml.
+    #[arg(long = "app")]
+    apps: Vec<String>,
+    /// Dev state directory. Defaults to `$CRAM_DEV_HOME`, else an XDG
+    /// directory keyed by the project path.
+    #[arg(long)]
+    home: Option<PathBuf>,
+    /// Build and release once, write the shim, and exit (no watching, no
+    /// server).
+    #[arg(long)]
+    once: bool,
+    /// Dev versions to keep.
+    #[arg(long, env = "CRAM_DEV_KEEP", default_value_t = 5)]
+    keep: usize,
+    /// Poll interval for source changes, in milliseconds.
+    #[arg(long, default_value_t = 1000)]
+    interval_ms: u64,
+    #[arg(long)]
+    runtime: Option<PathBuf>,
+    /// Embed this `bwrap` (dev builds use the host's mechanism by default).
+    #[arg(long, env = "CRAM_DEV_BWRAP")]
+    bwrap: Option<PathBuf>,
+    /// Embed this `proot`.
+    #[arg(long, env = "CRAM_DEV_PROOT")]
+    proot: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -212,6 +255,18 @@ fn run() -> Result<()> {
         }
         Command::Release(args) => release_cmd(*args),
         Command::Promote(args) => promote_cmd(args),
+        Command::Dev(args) => dev::run(dev::Options {
+            config: args.config,
+            apps: args.apps,
+            home: args.home,
+            once: args.once,
+            keep: args.keep,
+            interval: std::time::Duration::from_millis(args.interval_ms.max(50)),
+            runtime: args.runtime,
+            bwrap: args.bwrap,
+            proot: args.proot,
+        }),
+        Command::Serve { dir, port } => serve::run(dir, port),
         Command::Bump { config, app, part } => bump(&config, &app, &part),
     }
 }

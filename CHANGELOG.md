@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `cram dev`: watch a project's git-tracked files, release `<version>-dev.N`
+  to a local `dev` channel through the same path as `cram release`, serve it
+  on loopback, and keep a `$CRAM_DEV_HOME/bin/<app>` shim on the latest build
+  (a failed build unpublishes the channel and makes the shim fail loudly).
+  `cram serve <dir>` serves a local-dir target. `nix/devenv-module.nix`
+  (`devenvModules.default`) runs it as a devenv process. The local-dir target
+  writes `release.json` for installer scripts.
+
 - `cram release` and `cram promote`: build, publish and move channel pointers
   from the CLI, with `gitlab` (package registry upload plus website pointer
   commit, the logic of the `release` component) and `local-dir` targets, set
