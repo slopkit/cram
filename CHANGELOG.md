@@ -18,8 +18,7 @@ All notable changes to this project are documented here. The format follows [Kee
   from the CLI, with `gitlab` (package registry upload plus website pointer
   commit, the logic of the `release` component) and `local-dir` targets, set
   in `cram.toml` `[release]` or by `CRAM_RELEASE_*` / `CRAM_WEBSITE_*`
-  environment variables. `--dry-run` prints the plan. The CI component does
-  not use them yet.
+  environment variables. `--dry-run` prints the plan.
 
 - `CRAM_UPDATE_URL` overrides the update base baked into an artifact, so a
   build can be released to and updated from a local target without changing
@@ -47,6 +46,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The `release` CI component's `cram:release` and `cram:promote` jobs now call
+  `cram release` and `cram promote` instead of inlining the upload and pointer
+  shell. Behavior is the same (exit 42 when no channel moves, a rebase-retry on
+  a racing pointer push), with one correction: the artifact is now built with
+  the released version (the tag's), where it used the `cram.toml` version.
+  `[project] website` in `cram.toml` is used when the `website_project` input
+  is empty. `cram:bump` is unchanged.
 - The Rust minimum is 1.99; `rust-toolchain.toml` pins 1.99.1.
 - Bundled `proot` is 5.5.0 on x86_64, from upstream's static release. 5.4.0
   corrupts memory in multithreaded programs such as `cargo` and `lld` under the
