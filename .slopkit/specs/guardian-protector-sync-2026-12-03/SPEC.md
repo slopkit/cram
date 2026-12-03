@@ -1,3 +1,6 @@
+---
+mr_iid: 49
+---
 # Regenerate the protector execution shell from the pinned stack
 
 ## Problem Statement
