@@ -27,11 +27,20 @@ in
 if release == null then
   null
 else
-  pkgs.runCommand "mbx-${version}" { nativeBuildInputs = [ pkgs.gnutar pkgs.gzip ]; } ''
-    mkdir -p $out/bin
-    tar -xzf ${pkgs.fetchurl {
-      url = "https://github.com/jdx/mr-boxington/releases/download/v${version}/${release.archive}";
-      inherit (release) hash;
-    }} -C $out/bin mbx
-    chmod 0755 $out/bin/mbx
-  ''
+  pkgs.runCommand "mbx-${version}"
+    {
+      nativeBuildInputs = [
+        pkgs.gnutar
+        pkgs.gzip
+      ];
+    }
+    ''
+      mkdir -p $out/bin
+      tar -xzf ${
+        pkgs.fetchurl {
+          url = "https://github.com/jdx/mr-boxington/releases/download/v${version}/${release.archive}";
+          inherit (release) hash;
+        }
+      } -C $out/bin mbx
+      chmod 0755 $out/bin/mbx
+    ''
