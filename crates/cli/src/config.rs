@@ -56,10 +56,20 @@ pub struct App {
     pub gc_max_age_days: Option<u64>,
 }
 
+/// Where the update pointers live below an update domain's web root. The
+/// runtime resolves `<base>/channels/<name>` and `<base>/versions/<version>`
+/// beneath it, so `App::update_base` and the release targets must agree.
+pub const POINTER_ROOT: &str = ".well-known/cram";
+
+/// The two pointer files a release writes below [`POINTER_ROOT`]: the version
+/// it published and the channel it moved.
+pub const CHANNELS: &str = "channels";
+pub const VERSIONS: &str = "versions";
+
 impl App {
     pub fn update_base(&self) -> String {
         format!(
-            "https://{}/.well-known/cram",
+            "https://{}/{POINTER_ROOT}",
             self.domain.trim_end_matches('/')
         )
     }

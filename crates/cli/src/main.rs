@@ -1,5 +1,6 @@
 //! `cram` command-line interface.
 
+mod atomic;
 mod build;
 mod config;
 mod dev;

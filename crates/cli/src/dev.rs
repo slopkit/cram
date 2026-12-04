@@ -17,7 +17,8 @@
 //!     failed                  present while the latest build is failing
 //! ```
 
-use crate::config;
+use crate::atomic;
+use crate::config::{self, CHANNELS, POINTER_ROOT, VERSIONS};
 use crate::serve;
 use anyhow::{bail, Context, Result};
 use std::io::{BufRead, BufReader, Write};
@@ -166,10 +167,10 @@ pub fn run(opts: Options) -> Result<()> {
                 .ok()
                 .and_then(|p| p.trim().parse::<u16>().ok());
             let server = serve::spawn(dir.join("target"), preferred)?;
-            atomic_write(&dir.join("port"), server.port.to_string().as_bytes())?;
-            atomic_write(
+            atomic::write(&dir.join("port"), server.port.to_string().as_bytes())?;
+            atomic::write(
                 &dir.join("url"),
-                format!("{}/.well-known/cram", server.url()).as_bytes(),
+                format!("{}/{POINTER_ROOT}", server.url()).as_bytes(),
             )?;
             Some(server.url())
         };
@@ -240,7 +241,7 @@ fn build_app(
         .unwrap_or(0)
         + 1;
     let version = format!("{version_base}-dev.{counter}");
-    let _ = atomic_write(&dev.file("counter"), counter.to_string().as_bytes());
+    let _ = atomic::write(&dev.file("counter"), counter.to_string().as_bytes());
     write_status(dev, "building", &version, None);
     eprintln!("cram dev: building {} {version}", dev.name);
 
@@ -257,12 +258,8 @@ fn build_app(
         }
         Err(err) => {
             // Unpublish, so nothing can update to (or run) a stale build by mistake.
-            let _ = std::fs::remove_file(
-                dev.target()
-                    .join(crate::release::POINTER_ROOT)
-                    .join("channels")
-                    .join(CHANNEL),
-            );
+            let _ =
+                std::fs::remove_file(dev.target().join(POINTER_ROOT).join(CHANNELS).join(CHANNEL));
             let message = format!("{err:#}");
             let _ = std::fs::write(dev.file("failed"), &message);
             write_status(dev, "failed", &version, Some(&message));
@@ -384,12 +381,7 @@ fn trim_versions(dev: &AppDev, keep: usize) -> Result<()> {
     found.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (_, name) in found.into_iter().skip(keep) {
         let _ = std::fs::remove_dir_all(artifacts.join(&name));
-        let _ = std::fs::remove_file(
-            dev.target()
-                .join(crate::release::POINTER_ROOT)
-                .join("versions")
-                .join(&name),
-        );
+        let _ = std::fs::remove_file(dev.target().join(POINTER_ROOT).join(VERSIONS).join(&name));
     }
     Ok(())
 }
@@ -410,7 +402,7 @@ fn write_status(dev: &AppDev, state: &str, version: &str, error: Option<&str>) {
         "log": dev.file("build.log"),
     });
     if let Ok(bytes) = serde_json::to_vec_pretty(&status) {
-        let _ = atomic_write(&dev.file("status.json"), &bytes);
+        let _ = atomic::write(&dev.file("status.json"), &bytes);
     }
 }
 
@@ -446,17 +438,9 @@ exec "$dir/current" "$@"
         channel = CHANNEL,
     );
     let path = home.join("bin").join(&dev.name);
-    atomic_write(&path, script.as_bytes())?;
+    atomic::write(&path, script.as_bytes())?;
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
-    Ok(())
-}
-
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
-    let name = path.file_name().context("no file name")?.to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.tmp"));
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)?;
     Ok(())
 }
 
@@ -569,10 +553,7 @@ mod tests {
         for n in 1..=4 {
             let v = format!("0.1.0-dev.{n}");
             std::fs::create_dir_all(dev.target().join("artifacts/demo").join(&v)).unwrap();
-            let pointers = dev
-                .target()
-                .join(crate::release::POINTER_ROOT)
-                .join("versions");
+            let pointers = dev.target().join(POINTER_ROOT).join(VERSIONS);
             std::fs::create_dir_all(&pointers).unwrap();
             std::fs::write(pointers.join(&v), "x").unwrap();
         }
@@ -589,7 +570,7 @@ mod tests {
         assert_eq!(left, ["0.1.0-dev.3", "0.1.0-dev.4"]);
         assert!(!dev
             .target()
-            .join(crate::release::POINTER_ROOT)
+            .join(POINTER_ROOT)
             .join("versions/0.1.0-dev.1")
             .exists());
     }
