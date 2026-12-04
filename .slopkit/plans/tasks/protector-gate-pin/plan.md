@@ -5,6 +5,7 @@ kind: task
 spec: guardian-protector-gate-pin-2026-12-04
 source_mr_iid: 51
 split_from_mr_iid: 51
+mr_iid: 53
 ---
 # The protector gate runs the build the stack pins
 
