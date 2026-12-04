@@ -15,11 +15,19 @@ stages:
 
 # The consumer imports the check component; the job runs in THIS repository:
 # download the published binary, sync the Execution Shell, enforce the stack.
+#
+# `version` pins the downloaded Protector build to the revision
+# `.protector/stack.nix` pins. The component defaults to `latest`, and the
+# published `latest` (f27d971a) renders the Execution Shell differently from
+# the pinned `540841b`, so the gate reported drift on a shell the pin itself
+# produced. Bump this with `stack.nix`, in the same change, and only to a
+# version published under `packages/generic/protector`.
 include:
   - component: $CI_SERVER_FQDN/slopkit/protector/check@main
     inputs:
       stage: check
       gate: ci
+      version: "540841b1"
   - project: "slopkit/agency"
     ref: "main"
     file: "/templates/gitlab-ci/agentic.yml"
