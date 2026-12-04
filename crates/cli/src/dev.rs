@@ -358,13 +358,7 @@ fn activate(dev: &AppDev, version: &str, keep: usize) -> Result<()> {
         bail!("release finished but {} is missing", released.display());
     }
     // A hard link keeps `current` alive when old versions are trimmed.
-    let current = dev.file("current");
-    let tmp = dev.file(".current.tmp");
-    let _ = std::fs::remove_file(&tmp);
-    if std::fs::hard_link(&released, &tmp).is_err() {
-        std::fs::copy(&released, &tmp)?;
-    }
-    std::fs::rename(&tmp, &current)?;
+    atomic::link_or_copy(&released, &dev.file("current"))?;
     trim_versions(dev, keep.max(1))
 }
 
