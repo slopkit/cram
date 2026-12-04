@@ -73,7 +73,7 @@ Pin the include's `version` to the published build of the stack's revision, and 
 
 ## Proof
 
-- The `protector:check` job on this MR's merge-request pipeline: log line `Downloading Protector suite from …/packages/generic/protector/540841b1/protector-suite-linux-amd64.tar.gz`, no host-only fallback line, `protector --version` naming that revision, job success. A branch push pipeline does not count; the gate does not run there.
+- The `protector:check` job on this MR's merge-request pipeline: log line `Downloading Protector suite from …/packages/generic/protector/540841b1/protector-suite-linux-amd64.tar.gz`, no host-only fallback line, `.protector/ is current` with `unexpected` and `violations` empty, job success. The binary's `--version` prints the surface version (`0.1.0`), not the build revision, so the package URL line is what names the revision. A branch push pipeline does not count; the gate does not run there.
 - Package provenance, already checked: package 983 at version `540841b1` was built by successful pipeline 14935 at sha `540841b1c31f…`, so the URL names the pin's own build.
 - The red baseline to beat: job 96687 in pipeline 19204 downloaded `…/protector/latest/…` and failed with the drift error.
 - `main`'s push pipeline after merge, green, with the same version line in its log.
