@@ -87,7 +87,7 @@ pub fn apply(db_path: &Path, store: &Path, plan: &GcPlan) -> Result<u64> {
         let base = path.rsplit('/').next().unwrap_or(path.as_str());
         let target = store.join(base);
         if crate::store::path_exists(&target) {
-            remove_any(&target)
+            crate::store::remove_store_path(&target)
                 .with_context(|| format!("removing store path {}", target.display()))?;
         }
         // Remove edges first so the `on delete restrict` FK cannot block us.
@@ -99,15 +99,6 @@ pub fn apply(db_path: &Path, store: &Path, plan: &GcPlan) -> Result<u64> {
         removed += conn.execute("delete from ValidPaths where path = ?1", params![path])? as u64;
     }
     Ok(removed)
-}
-
-fn remove_any(path: &Path) -> std::io::Result<()> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if meta.is_dir() {
-        std::fs::remove_dir_all(path)
-    } else {
-        std::fs::remove_file(path)
-    }
 }
 
 #[cfg(test)]

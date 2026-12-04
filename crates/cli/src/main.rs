@@ -1,6 +1,5 @@
 //! `cram` command-line interface.
 
-#[allow(dead_code)]
 mod config;
 mod dev;
 mod release;
@@ -314,17 +313,8 @@ fn verify(path: &std::path::Path, pubkeys: &[String]) -> Result<()> {
         bail!("unsupported schema version {}", manifest.schema_version);
     }
 
-    let recomputed =
-        cram_core::manifest::fingerprint(&manifest.name, &manifest.version, &manifest.payload);
-    if recomputed != manifest.fingerprint {
-        bail!("fingerprint mismatch: artifact payload does not match its fingerprint");
-    }
-
     let mut file = std::fs::File::open(path)?;
-    let zip_bytes = artifact::read_zip_bytes(&mut file)?;
-    let entries: Vec<&cram_core::manifest::PayloadEntry> = manifest.payload.iter().collect();
-    cram_core::store::verify_payload(&zip_bytes, &entries)
-        .map_err(|err| anyhow::anyhow!("payload integrity check failed: {err}"))?;
+    let recomputed = cram_core::verify::integrity(&manifest, &mut file)?;
 
     if pubkeys.is_empty() {
         if manifest.signatures.is_empty() {

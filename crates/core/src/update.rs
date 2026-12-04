@@ -55,21 +55,9 @@ pub fn run(self_path: &Path, manifest: &Manifest, opts: &UpdateOptions) -> Resul
         );
     }
 
-    // Integrity: the fingerprint must cover the payload that actually shipped.
-    let recomputed = crate::manifest::fingerprint(
-        &new_manifest.name,
-        &new_manifest.version,
-        &new_manifest.payload,
-    );
-    if recomputed != new_manifest.fingerprint {
-        bail!("update fingerprint does not match its payload (corrupt or tampered)");
-    }
-
-    // Every embedded NAR must match its declared hash.
-    let zip_bytes = artifact::read_zip_bytes(&mut Cursor::new(&bytes))?;
-    let entries: Vec<&crate::manifest::PayloadEntry> = new_manifest.payload.iter().collect();
-    crate::store::verify_payload(&zip_bytes, &entries)
-        .context("update payload failed integrity checks")?;
+    // Integrity: the fingerprint must cover the payload that actually shipped,
+    // and every embedded NAR must match its declared hash.
+    let recomputed = crate::verify::integrity(&new_manifest, &mut Cursor::new(&bytes))?;
 
     // Authenticity: if the app pins a trusted key, a valid signature is required
     // unless the caller explicitly opted out.

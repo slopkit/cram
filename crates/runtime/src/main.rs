@@ -250,7 +250,6 @@ fn prepare_store(
 fn run_gc(manifest: &Manifest, args: &[String]) -> Result<()> {
     let dry_run = args.iter().any(|a| a == "--dry-run");
     let quiet = args.iter().any(|a| a == "--quiet");
-    let background = std::env::var_os("CRAM_BACKGROUND").is_some();
 
     let db = store::db_path()?;
     if !db.exists() {
@@ -279,9 +278,6 @@ fn run_gc(manifest: &Manifest, args: &[String]) -> Result<()> {
         if !quiet {
             eprintln!("cram: removed {removed} store path(s)");
         }
-    }
-    if background {
-        // Nothing else to do; this process was spawned solely for the sweep.
     }
     Ok(())
 }
