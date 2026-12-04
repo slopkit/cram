@@ -7,20 +7,18 @@
 //! mirrors that layout into a directory, which `cram dev` (or `cram serve`)
 //! serves, so the same release path can be exercised without any remote.
 
+use crate::atomic;
 use crate::build::{build_one, BuildArgs};
-use crate::config;
+use crate::config::{self, CHANNELS, POINTER_ROOT, VERSIONS};
 use crate::{manifest_base_dir, resolve_local_path, resolve_sign_path};
 use anyhow::{bail, Context, Result};
-use clap::Args;
+use clap::{Args, ValueEnum};
 use cram_core::artifact;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Exit code for "published, but no channel pointer moved".
 pub const EXIT_NO_CHANNEL: i32 = 42;
-
-/// Where the update pointers live below an update domain's web root.
-pub const POINTER_ROOT: &str = ".well-known/cram";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum TargetKind {
@@ -29,13 +27,29 @@ pub enum TargetKind {
 }
 
 impl TargetKind {
+    /// Parse a target named by `CRAM_RELEASE_TARGET` or `[release] target`.
+    ///
+    /// The accepted names come from the same `ValueEnum` derive clap uses for
+    /// `--target`, so a new variant cannot be selectable from the flag but
+    /// unknown to the environment and manifest paths.
     pub fn parse(value: &str) -> Result<Self> {
-        match value {
-            "gitlab" => Ok(Self::Gitlab),
-            "local-dir" => Ok(Self::LocalDir),
-            other => bail!("unknown release target `{other}` (expected `gitlab` or `local-dir`)"),
-        }
+        Self::from_str(value, false).map_err(|_| {
+            let names: Vec<String> = Self::value_variants()
+                .iter()
+                .filter_map(|kind| kind.to_possible_value())
+                .map(|name| format!("`{}`", name.get_name()))
+                .collect();
+            anyhow::anyhow!(
+                "unknown release target `{value}` (expected {})",
+                names.join(" or ")
+            )
+        })
     }
+}
+
+/// The pointer files one release writes: the version and the channel it moves.
+fn pointer_files<'a>(version: &'a str, channel: &'a str) -> [(&'static str, &'a str); 2] {
+    [(VERSIONS, version), (CHANNELS, channel)]
 }
 
 /// What a publish or promote did.
@@ -100,14 +114,14 @@ impl LocalDir {
     fn write_pointers(&self, app: &str, version: &str, channel: &str) -> Result<()> {
         let rel = Self::artifact_rel(app, version);
         let artifact = self.dir.join(&rel);
-        for (kind, name) in [("versions", version), ("channels", channel)] {
+        for (kind, name) in pointer_files(version, channel) {
             let path = self.pointer_path(kind, name);
             match &self.url {
-                Some(url) => atomic_write(
+                Some(url) => atomic::write(
                     &path,
                     format!("{}/{rel}", url.trim_end_matches('/')).as_bytes(),
                 )?,
-                None => atomic_link_or_copy(&artifact, &path)?,
+                None => atomic::link_or_copy(&artifact, &path)?,
             }
         }
         Ok(())
@@ -139,7 +153,7 @@ impl LocalDir {
             "sha256": hex::encode(hasher.finalize()),
             "url": self.url.as_ref().map(|u| format!("{}/{rel}", u.trim_end_matches('/'))),
         });
-        atomic_write(
+        atomic::write(
             &self.dir.join("release.json"),
             &serde_json::to_vec_pretty(&json)?,
         )
@@ -149,7 +163,7 @@ impl LocalDir {
 impl Target for LocalDir {
     fn publish(&self, app: &str, version: &str, channel: &str, artifact: &Path) -> Result<Outcome> {
         let dest = self.dir.join(Self::artifact_rel(app, version));
-        atomic_copy(artifact, &dest)?;
+        atomic::copy(artifact, &dest)?;
         self.write_pointers(app, version, channel)?;
         self.write_release_json(app, version, channel, &dest)?;
         Ok(Outcome::ChannelMoved)
@@ -177,50 +191,14 @@ impl Target for LocalDir {
             ),
             format!(
                 "pointer: {}",
-                self.pointer_path("versions", version).display()
+                self.pointer_path(VERSIONS, version).display()
             ),
             format!(
                 "pointer: {}",
-                self.pointer_path("channels", channel).display()
+                self.pointer_path(CHANNELS, channel).display()
             ),
         ]
     }
-}
-
-/// Write via a sibling temporary file and rename, so a server (or a running
-/// `update`) never reads a half-written file.
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = prepare_tmp(path)?;
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("installing {}", path.display()))
-}
-
-fn atomic_copy(src: &Path, dest: &Path) -> Result<()> {
-    let tmp = prepare_tmp(dest)?;
-    std::fs::copy(src, &tmp)
-        .with_context(|| format!("copying {} to {}", src.display(), tmp.display()))?;
-    std::fs::rename(&tmp, dest).with_context(|| format!("installing {}", dest.display()))
-}
-
-/// Hard-link `src` at `dest` (a pointer file that *is* the artifact), falling
-/// back to a copy across filesystems.
-fn atomic_link_or_copy(src: &Path, dest: &Path) -> Result<()> {
-    let tmp = prepare_tmp(dest)?;
-    if std::fs::hard_link(src, &tmp).is_err() {
-        std::fs::copy(src, &tmp)
-            .with_context(|| format!("copying {} to {}", src.display(), tmp.display()))?;
-    }
-    std::fs::rename(&tmp, dest).with_context(|| format!("installing {}", dest.display()))
-}
-
-fn prepare_tmp(path: &Path) -> Result<PathBuf> {
-    let dir = path.parent().context("path has no parent directory")?;
-    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let name = path
-        .file_name()
-        .context("path has no file name")?
-        .to_string_lossy();
-    Ok(dir.join(format!(".{name}.{}.tmp", std::process::id())))
 }
 
 // ------------------------------------------------------------------- gitlab
@@ -349,7 +327,7 @@ impl Gitlab {
             &secrets,
         )?;
 
-        for (kind, name) in [("versions", version), ("channels", channel)] {
+        for (kind, name) in pointer_files(version, channel) {
             let path = repo.join(POINTER_ROOT).join(kind).join(name);
             std::fs::create_dir_all(path.parent().expect("pointer path has a parent"))?;
             std::fs::write(&path, &url).with_context(|| format!("writing {}", path.display()))?;
@@ -412,7 +390,7 @@ impl Target for Gitlab {
         ];
         match &self.website {
             Some(w) => lines.push(format!(
-                "pointers: {}/{POINTER_ROOT}/{{versions/{version},channels/{channel}}} on {}",
+                "pointers: {}/{POINTER_ROOT}/{{{VERSIONS}/{version},{CHANNELS}/{channel}}} on {}",
                 w.project, w.branch
             )),
             None => lines.push("pointers: none (no website project)".to_string()),
@@ -760,6 +738,32 @@ pub(crate) fn promote_cmd(args: PromoteArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_name_the_target_flag_accepts_parses_from_the_environment_path() {
+        for kind in TargetKind::value_variants() {
+            let name = kind
+                .to_possible_value()
+                .expect("every target kind has a name")
+                .get_name()
+                .to_string();
+            assert_eq!(TargetKind::parse(&name).unwrap(), *kind, "{name}");
+        }
+
+        let err = TargetKind::parse("ftp").unwrap_err().to_string();
+        assert!(
+            err.contains("unknown release target `ftp` (expected `gitlab` or `local-dir`)"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_release_writes_the_version_and_channel_pointers() {
+        assert_eq!(
+            pointer_files("1.2.3", "beta"),
+            [(VERSIONS, "1.2.3"), (CHANNELS, "beta")]
+        );
+    }
 
     #[test]
     fn names_reject_traversal_and_junk() {
