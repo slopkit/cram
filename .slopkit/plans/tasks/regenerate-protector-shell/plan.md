@@ -5,6 +5,7 @@ kind: task
 spec: guardian-protector-sync-2026-12-03
 source_mr_iid: 49
 split_from_mr_iid: 49
+mr_iid: 50
 ---
 The committed execution shell must be the render of `.protector/stack.nix` by the pinned protector CLI (`540841b`). Regenerating it is the whole change; nothing else in the repository moves.
 
