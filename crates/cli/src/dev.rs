@@ -62,12 +62,21 @@ pub fn dev_home(explicit: Option<&Path>, config_dir: &Path) -> Result<PathBuf> {
         .join(format!("{:016x}", fnv1a(key.to_string_lossy().as_bytes()))))
 }
 
-fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
+/// FNV-1a: the small, stable hash the dev home and the source snapshot use.
+const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
+const FNV_PRIME: u64 = 0x100000001b3;
+
+/// Mix `bytes` into a running FNV-1a hash.
+fn fnv1a_mix(hash: &mut u64, bytes: &[u8]) {
     for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
+        *hash ^= u64::from(*byte);
+        *hash = hash.wrapping_mul(FNV_PRIME);
     }
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash = FNV_OFFSET_BASIS;
+    fnv1a_mix(&mut hash, bytes);
     hash
 }
 
@@ -478,31 +487,25 @@ fn snapshot(root: &Path, home: &Path) -> Result<u64> {
     if !out.status.success() {
         bail!("git ls-files failed");
     }
-    let mut hash: u64 = 0xcbf29ce484222325;
-    let mut mix = |bytes: &[u8]| {
-        for byte in bytes {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x100000001b3);
-        }
-    };
+    let mut hash = FNV_OFFSET_BASIS;
     for name in out.stdout.split(|b| *b == 0).filter(|n| !n.is_empty()) {
         let rel = Path::new(std::str::from_utf8(name).unwrap_or(""));
         let path = root.join(rel);
         if path.starts_with(home) {
             continue;
         }
-        mix(name);
+        fnv1a_mix(&mut hash, name);
         if let Ok(meta) = std::fs::symlink_metadata(&path) {
-            mix(&meta.len().to_le_bytes());
+            fnv1a_mix(&mut hash, &meta.len().to_le_bytes());
             let mtime = meta
                 .modified()
                 .ok()
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_nanos())
                 .unwrap_or(0);
-            mix(&mtime.to_le_bytes());
+            fnv1a_mix(&mut hash, &mtime.to_le_bytes());
         } else {
-            mix(b"\0gone");
+            fnv1a_mix(&mut hash, b"\0gone");
         }
     }
     Ok(hash)

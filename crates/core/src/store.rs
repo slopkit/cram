@@ -242,7 +242,7 @@ fn target_needs_extraction(db: &Path, target: &Path, entry: &PayloadEntry) -> bo
 }
 
 /// Remove a store path or a stale extraction target, whatever its file type.
-fn remove_store_path(path: &Path) -> Result<()> {
+pub(crate) fn remove_store_path(path: &Path) -> Result<()> {
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path)
             .with_context(|| format!("removing stale store directory {}", path.display()))?,

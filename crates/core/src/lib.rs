@@ -15,5 +15,6 @@ pub mod settings;
 pub mod sign;
 pub mod store;
 pub mod update;
+pub mod verify;
 
 pub use manifest::*;
