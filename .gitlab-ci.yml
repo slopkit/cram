@@ -15,11 +15,19 @@ stages:
 
 # The consumer imports the check component; the job runs in THIS repository:
 # download the published binary, sync the Execution Shell, enforce the stack.
+#
+# `version` names the generic-package build of the rev `.protector/stack.nix`
+# pins as `protector.rev`, so the gate renders and checks the shell with the
+# same CLI the stack does. The component's default, `latest`, still resolves to
+# the v0.5.2 build from 2026-10-03, which renders the shell without
+# `inputs.nixpkgs.follows` and therefore reports every current shell as drifted.
+# Bump `version` and `protector.rev` together.
 include:
   - component: $CI_SERVER_FQDN/slopkit/protector/check@main
     inputs:
       stage: check
       gate: ci
+      version: "540841b1"
   - project: "slopkit/agency"
     ref: "main"
     file: "/templates/gitlab-ci/agentic.yml"
