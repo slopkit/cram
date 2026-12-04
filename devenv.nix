@@ -4,16 +4,14 @@ in
 {
   lib,
   pkgs,
-  inputs,
   ...
 }:
 
 let
-  # mr boxington (`mbx`) is packaged by upstream's flake and pinned at v1.30.0
-  # in devenv.yaml. A pin fixes the derivation, so the Nix store (or a binary
-  # cache) serves it after the first build; the same client on every machine
-  # matters because mbx keys each action by the exact client and compiler.
-  mbx = inputs.mbx.packages.${pkgs.stdenv.hostPlatform.system}.default or null;
+  # A prebuilt mbx keeps a fresh shell from evaluating a second nixpkgs and
+  # building the cache client. The helper returns null on a system without a
+  # pinned release, which drops back to plain cargo.
+  mbx = import ./nix/mbx.nix { inherit pkgs; };
   build = if mbx != null then "mbx" else "cargo";
 in
 {
