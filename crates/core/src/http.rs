@@ -65,9 +65,15 @@ fn enforce_scheme(url: &str, require_https: bool) -> Result<()> {
     Ok(())
 }
 
-fn is_https(url: &str) -> bool {
+pub(crate) fn is_https(url: &str) -> bool {
     url.get(..8)
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+}
+
+pub(crate) fn is_http(url: &str) -> bool {
+    url.get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
+        || is_https(url)
 }
 
 fn build_config() -> rustls::ClientConfig {

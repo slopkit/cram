@@ -492,6 +492,79 @@ fn pick_process_manager(app: Option<&[String]>, cli: Option<&[String]>) -> Optio
         .or_else(|| cli.map(<[String]>::to_vec))
 }
 
+/// The per-app inputs a build takes, resolved from either one `[[app]]` in
+/// `cram.toml` or the single `--flake`/`--devenv` flags.
+struct ResolvedApp {
+    flake: String,
+    env: BTreeMap<String, String>,
+    name: String,
+    version: String,
+    bin: String,
+    gc_max_age_days: u64,
+    process_manager: Option<Vec<String>>,
+    update_url: Option<String>,
+}
+
+/// Resolve the app-specific half of `BuildOptions`: source, identity, GC age,
+/// process manager and update base. The launcher, output path, signing and
+/// sidecars come straight from the command line.
+fn resolve_app(
+    args: &BuildArgs,
+    app: Option<&config::App>,
+    base_dir: Option<&Path>,
+    version_override: Option<&str>,
+) -> Result<ResolvedApp> {
+    match app {
+        Some(app) => {
+            let base_dir = base_dir.context("internal error: missing manifest directory")?;
+            let (flake, env) = app_source(app, base_dir)?;
+            Ok(ResolvedApp {
+                flake,
+                env,
+                name: app.name.clone(),
+                version: version_override
+                    .map(str::to_string)
+                    .unwrap_or_else(|| app.version.clone()),
+                bin: app.bin.clone(),
+                gc_max_age_days: app.gc_max_age_days.unwrap_or(args.gc_max_age_days),
+                process_manager: pick_process_manager(
+                    app.process_manager.as_deref(),
+                    args.process_manager.as_deref(),
+                ),
+                update_url: Some(app.update_base()),
+            })
+        }
+        None => {
+            let (flake, env) = match (&args.flake, &args.devenv) {
+                (Some(flake), None) => (flake.clone(), BTreeMap::new()),
+                (None, Some(dir)) => {
+                    let devenv = cram_adapter_devenv::resolve(dir)
+                        .with_context(|| format!("resolving devenv project {}", dir.display()))?;
+                    eprintln!("cram: devenv profile {}", devenv.profile);
+                    (devenv.profile, devenv.env)
+                }
+                _ => bail!("provide exactly one of --flake or --devenv"),
+            };
+            Ok(ResolvedApp {
+                flake,
+                env,
+                name: args
+                    .name
+                    .clone()
+                    .context("--name is required without --config")?,
+                version: args.version.clone().unwrap_or_else(|| "0.1.0".to_string()),
+                bin: args
+                    .bin
+                    .clone()
+                    .context("--bin is required without --config")?,
+                gc_max_age_days: args.gc_max_age_days,
+                process_manager: args.process_manager.clone(),
+                update_url: args.update_url.clone(),
+            })
+        }
+    }
+}
+
 /// Build one artifact: either a single `--flake`/`--devenv` build (when `app`
 /// is `None`) or one app from `--config`.
 fn build_one(
@@ -509,69 +582,19 @@ fn build_one(
         Some(path) => path.clone(),
         None => default_runtime()?,
     };
-    let (flake, env, name, version, bin, gc_max_age_days, process_manager, update_url) = match app {
-        Some(app) => {
-            let base_dir = base_dir.context("internal error: missing manifest directory")?;
-            let (flake, env) = app_source(app, base_dir)?;
-            (
-                flake,
-                env,
-                app.name.clone(),
-                version_override
-                    .map(str::to_string)
-                    .unwrap_or_else(|| app.version.clone()),
-                app.bin.clone(),
-                app.gc_max_age_days.unwrap_or(args.gc_max_age_days),
-                pick_process_manager(
-                    app.process_manager.as_deref(),
-                    args.process_manager.as_deref(),
-                ),
-                Some(app.update_base()),
-            )
-        }
-        None => {
-            let (flake, env) = match (&args.flake, &args.devenv) {
-                (Some(flake), None) => (flake.clone(), BTreeMap::new()),
-                (None, Some(dir)) => {
-                    let devenv = cram_adapter_devenv::resolve(dir)
-                        .with_context(|| format!("resolving devenv project {}", dir.display()))?;
-                    eprintln!("cram: devenv profile {}", devenv.profile);
-                    (devenv.profile, devenv.env)
-                }
-                _ => bail!("provide exactly one of --flake or --devenv"),
-            };
-            let name = args
-                .name
-                .clone()
-                .context("--name is required without --config")?;
-            let bin = args
-                .bin
-                .clone()
-                .context("--bin is required without --config")?;
-            (
-                flake,
-                env,
-                name,
-                args.version.clone().unwrap_or_else(|| "0.1.0".to_string()),
-                bin,
-                args.gc_max_age_days,
-                args.process_manager.clone(),
-                args.update_url.clone(),
-            )
-        }
-    };
+    let resolved = resolve_app(args, app, base_dir, version_override)?;
     let opts = BuildOptions {
-        flake,
-        env,
-        bin,
-        name,
-        version,
+        flake: resolved.flake,
+        env: resolved.env,
+        bin: resolved.bin,
+        name: resolved.name,
+        version: resolved.version,
         runtime,
         output: output.clone(),
-        gc_max_age_days,
-        process_manager,
+        gc_max_age_days: resolved.gc_max_age_days,
+        process_manager: resolved.process_manager,
         licenses: Vec::new(),
-        update_url,
+        update_url: resolved.update_url,
         sign_with: sign,
         sbom_out: args.sbom.clone(),
         notices_out: args.notices.clone(),
@@ -895,6 +918,57 @@ mod tests {
     fn registry_flake_is_unchanged() {
         let (flake, _) = app_source(&app(None, Some("nixpkgs#hello")), Path::new("/base")).unwrap();
         assert_eq!(flake, "nixpkgs#hello");
+    }
+
+    #[test]
+    fn resolve_app_names_every_field_a_build_consumes() {
+        let mut source = app(None, Some("./app#x"));
+        source.process_manager = Some(vec!["devenv".to_string(), "up".to_string()]);
+        let resolved = resolve_app(
+            &BuildArgs {
+                gc_max_age_days: 30,
+                ..Default::default()
+            },
+            Some(&source),
+            Some(Path::new("/base")),
+            Some("9.9.9"),
+        )
+        .unwrap();
+
+        assert_eq!(resolved.flake, "/base/./app#x");
+        assert_eq!(resolved.name, "x");
+        assert_eq!(resolved.version, "9.9.9");
+        assert_eq!(resolved.bin, "bin/x");
+        assert_eq!(resolved.gc_max_age_days, 30);
+        assert_eq!(
+            resolved.process_manager,
+            Some(vec!["devenv".to_string(), "up".to_string()])
+        );
+        assert_eq!(
+            resolved.update_url.as_deref(),
+            Some("https://x.example/.well-known/cram")
+        );
+        assert!(resolved.env.is_empty());
+    }
+
+    #[test]
+    fn resolve_app_defaults_for_a_single_flag_build() {
+        let args = BuildArgs {
+            flake: Some("nixpkgs#hello".into()),
+            name: Some("hello".into()),
+            bin: Some("bin/hello".into()),
+            update_url: Some("https://x/.well-known/cram".into()),
+            gc_max_age_days: 7,
+            ..Default::default()
+        };
+        let resolved = resolve_app(&args, None, None, None).unwrap();
+
+        assert_eq!(resolved.version, "0.1.0");
+        assert_eq!(resolved.gc_max_age_days, 7);
+        assert_eq!(
+            resolved.update_url.as_deref(),
+            Some("https://x/.well-known/cram")
+        );
     }
 
     #[test]

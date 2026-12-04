@@ -177,7 +177,7 @@ pub(crate) fn path_exists(path: &Path) -> bool {
 /// Payload entries that are neither in the system store nor completely
 /// extracted into the private store.
 pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
-    let private_store = store_dir().ok();
+    let store = store_dir().ok();
     let db = db_path().ok();
     manifest
         .payload
@@ -186,22 +186,7 @@ pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
             if path_exists(Path::new(&entry.path)) {
                 return false;
             }
-            if let (Some(store), Some(base)) = (&private_store, path_basename(&entry.path)) {
-                let target = store.join(base);
-                if path_exists(&target) {
-                    // A path that exists but is not registered is the debris
-                    // of an interrupted extraction. Treat it as missing so the
-                    // caller repairs it instead of trusting an empty directory.
-                    if let Some(db) = &db {
-                        if crate::db::is_registered(db, &entry.path, &entry.nar_hash)
-                            .unwrap_or(false)
-                        {
-                            return false;
-                        }
-                    }
-                }
-            }
-            true
+            needs_extraction(store.as_deref(), db.as_deref(), entry)
         })
         .collect()
 }
@@ -210,32 +195,31 @@ pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
 /// regardless of what the system store has. Used in private-store mode, where
 /// the app sees only the private store.
 pub fn private_missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
-    let private_store = store_dir().ok();
+    let store = store_dir().ok();
     let db = db_path().ok();
     manifest
         .payload
         .iter()
-        .filter(|entry| {
-            let (Some(store), Some(base)) = (&private_store, path_basename(&entry.path)) else {
-                return true;
-            };
-            let target = store.join(base);
-            if !path_exists(&target) {
-                return true;
-            }
-            match &db {
-                Some(db) => {
-                    !crate::db::is_registered(db, &entry.path, &entry.nar_hash).unwrap_or(false)
-                }
-                None => true,
-            }
-        })
+        .filter(|entry| needs_extraction(store.as_deref(), db.as_deref(), entry))
         .collect()
 }
 
-/// Whether extraction should (re)create `target`.
-fn target_needs_extraction(db: &Path, target: &Path, entry: &PayloadEntry) -> bool {
-    if !path_exists(target) {
+/// Whether an entry still has to be extracted into the private store.
+///
+/// A path counts as present only when the private-store target exists *and* the
+/// store DB records it with the manifest's hash: a directory left by a killed
+/// extraction has no row, so it is repaired instead of trusted. A caller
+/// without a resolvable store or DB path treats the entry as missing, and
+/// `missing_entries` layers the system-store shortcut on top.
+fn needs_extraction(store: Option<&Path>, db: Option<&Path>, entry: &PayloadEntry) -> bool {
+    let (Some(store), Some(base)) = (store, path_basename(&entry.path)) else {
+        return true;
+    };
+    let Some(db) = db else {
+        return true;
+    };
+    let target = store.join(base);
+    if !path_exists(&target) {
         return true;
     }
     !crate::db::is_registered(db, &entry.path, &entry.nar_hash).unwrap_or(false)
@@ -292,7 +276,7 @@ pub fn extract(zip_bytes: &[u8], entries: &[&PayloadEntry]) -> Result<usize> {
         let base = path_basename(&entry.path)
             .with_context(|| format!("store path `{}` has no basename", entry.path))?;
         let target = store.join(base);
-        if !target_needs_extraction(&db, &target, entry) {
+        if !needs_extraction(Some(&store), Some(&db), entry) {
             continue;
         }
         // A partial target from a killed run must not survive as a directory
@@ -499,9 +483,9 @@ mod tests {
             references: Vec::new(),
         };
 
-        assert!(target_needs_extraction(&db, &target, &entry));
+        assert!(needs_extraction(Some(dir.path()), Some(&db), &entry));
         crate::db::register_paths(&db, &[&entry]).unwrap();
-        assert!(!target_needs_extraction(&db, &target, &entry));
+        assert!(!needs_extraction(Some(dir.path()), Some(&db), &entry));
     }
 
     #[test]

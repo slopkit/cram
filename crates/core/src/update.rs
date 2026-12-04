@@ -12,7 +12,7 @@
 //! the running artifact's is a no-op rather than a rewrite.
 
 use crate::artifact;
-use crate::http::{HttpClient, NetHttpClient};
+use crate::http::{is_http, is_https, HttpClient, NetHttpClient};
 use crate::manifest::Manifest;
 use crate::settings;
 use anyhow::{bail, Context, Result};
@@ -145,17 +145,6 @@ fn check_pointer(pointer: &str, require_https: bool) -> Result<()> {
         bail!("update source returned an http pointer for an https base: `{pointer}`");
     }
     Ok(())
-}
-
-fn is_http(url: &str) -> bool {
-    url.get(..7)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
-        || is_https(url)
-}
-
-fn is_https(url: &str) -> bool {
-    url.get(..8)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
 }
 
 /// Directly read a non-HTTP update source.
