@@ -89,6 +89,27 @@ pub fn artifact_file_name(app: &str) -> String {
     format!("{app}-linux-amd64")
 }
 
+/// One release's artifact, relative to a local-dir target's `artifacts/` root:
+/// `<app>/<version>/<artifact file>`.
+fn artifact_key(app: &str, version: &str) -> String {
+    format!("{app}/{version}/{}", artifact_file_name(app))
+}
+
+/// The directory under a local-dir target's web root that holds every released
+/// version of `app`.
+pub fn versions_dir(app: &str) -> String {
+    format!("artifacts/{app}")
+}
+
+/// One release's artifact, relative to a local-dir target's web root.
+pub fn artifact_rel(app: &str, version: &str) -> String {
+    format!(
+        "{}/{version}/{}",
+        versions_dir(app),
+        artifact_file_name(app)
+    )
+}
+
 /// The version a release tag carries: `<app>-v1.2.3` (after the last `-v`),
 /// `v1.2.3`, or a bare `1.2.3`.
 pub fn version_from_tag(tag: &str) -> Option<&str> {
@@ -108,16 +129,12 @@ pub struct LocalDir {
 }
 
 impl LocalDir {
-    fn artifact_rel(app: &str, version: &str) -> String {
-        format!("artifacts/{app}/{version}/{}", artifact_file_name(app))
-    }
-
     fn pointer_path(&self, kind: &str, name: &str) -> PathBuf {
         self.dir.join(POINTER_ROOT).join(kind).join(name)
     }
 
     fn write_pointers(&self, app: &str, version: &str, channel: &str) -> Result<()> {
-        let rel = Self::artifact_rel(app, version);
+        let rel = artifact_rel(app, version);
         let artifact = self.dir.join(&rel);
         for (kind, name) in pointer_files(version, channel) {
             let path = self.pointer_path(kind, name);
@@ -149,12 +166,12 @@ impl LocalDir {
             .with_context(|| format!("reading {}", artifact.display()))?;
         let mut hasher = Sha256::new();
         std::io::copy(&mut file, &mut hasher)?;
-        let rel = Self::artifact_rel(app, version);
+        let rel = artifact_rel(app, version);
         let json = serde_json::json!({
             "app": app,
             "version": version,
             "channel": channel,
-            "artifact": rel.strip_prefix("artifacts/").unwrap_or(&rel),
+            "artifact": artifact_key(app, version),
             "sha256": hex::encode(hasher.finalize()),
             "url": self.url.as_ref().map(|u| format!("{}/{rel}", u.trim_end_matches('/'))),
         });
@@ -167,7 +184,7 @@ impl LocalDir {
 
 impl Target for LocalDir {
     fn publish(&self, app: &str, version: &str, channel: &str, artifact: &Path) -> Result<Outcome> {
-        let dest = self.dir.join(Self::artifact_rel(app, version));
+        let dest = self.dir.join(artifact_rel(app, version));
         atomic::copy(artifact, &dest)?;
         self.write_pointers(app, version, channel)?;
         self.write_release_json(app, version, channel, &dest)?;
@@ -175,7 +192,7 @@ impl Target for LocalDir {
     }
 
     fn promote(&self, app: &str, version: &str, channel: &str) -> Result<Outcome> {
-        let artifact = self.dir.join(Self::artifact_rel(app, version));
+        let artifact = self.dir.join(artifact_rel(app, version));
         if !artifact.is_file() {
             bail!(
                 "{app} {version} was not released to {} (missing {})",
@@ -192,7 +209,7 @@ impl Target for LocalDir {
             format!("target: local-dir {}", self.dir.display()),
             format!(
                 "artifact: {}",
-                self.dir.join(Self::artifact_rel(app, version)).display()
+                self.dir.join(artifact_rel(app, version)).display()
             ),
             format!(
                 "pointer: {}",
@@ -519,13 +536,6 @@ fn env_nonempty(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
-fn find_app<'a>(cfg: &'a config::Config, name: &str, path: &Path) -> Result<&'a config::App> {
-    cfg.apps
-        .iter()
-        .find(|a| a.name == name)
-        .with_context(|| format!("no app named `{name}` in {}", path.display()))
-}
-
 /// Pick and configure the release target: flag, then environment, then
 /// `cram.toml`, then `gitlab`.
 fn resolve_target(
@@ -627,7 +637,7 @@ fn finish(outcome: Outcome, app: &str) -> Result<()> {
 pub(crate) fn release_cmd(args: ReleaseArgs) -> Result<()> {
     let cfg = config::load(&args.config)?;
     let base_dir = manifest_base_dir(&args.config);
-    let app = find_app(&cfg, &args.app, &args.config)?;
+    let app = config::find_app(&cfg, &args.app, &args.config)?;
 
     let artifact_manifest = args
         .artifact
@@ -724,7 +734,7 @@ pub(crate) fn release_cmd(args: ReleaseArgs) -> Result<()> {
 pub(crate) fn promote_cmd(args: PromoteArgs) -> Result<()> {
     let cfg = config::load(&args.config)?;
     let base_dir = manifest_base_dir(&args.config);
-    let app = find_app(&cfg, &args.app, &args.config)?;
+    let app = config::find_app(&cfg, &args.app, &args.config)?;
     let channel = args
         .channel
         .clone()

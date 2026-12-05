@@ -138,12 +138,7 @@ pub fn run(opts: Options) -> Result<()> {
     } else {
         opts.apps
             .iter()
-            .map(|name| {
-                cfg.apps
-                    .iter()
-                    .find(|a| &a.name == name)
-                    .with_context(|| format!("no app named `{name}` in {}", opts.config.display()))
-            })
+            .map(|name| config::find_app(&cfg, name, &opts.config))
             .collect::<Result<_>>()?
     };
 
@@ -350,10 +345,7 @@ fn run_release(
 fn activate(dev: &AppDev, version: &str, keep: usize) -> Result<()> {
     let released = dev
         .target()
-        .join("artifacts")
-        .join(&dev.name)
-        .join(version)
-        .join(crate::release::artifact_file_name(&dev.name));
+        .join(crate::release::artifact_rel(&dev.name, version));
     if !released.is_file() {
         bail!("release finished but {} is missing", released.display());
     }
@@ -364,7 +356,7 @@ fn activate(dev: &AppDev, version: &str, keep: usize) -> Result<()> {
 
 /// Keep the newest `keep` dev versions of the app; delete the rest.
 fn trim_versions(dev: &AppDev, keep: usize) -> Result<()> {
-    let artifacts = dev.target().join("artifacts").join(&dev.name);
+    let artifacts = dev.target().join(crate::release::versions_dir(&dev.name));
     let mut found: Vec<(u64, String)> = Vec::new();
     for entry in std::fs::read_dir(&artifacts)?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();

@@ -12,7 +12,7 @@
 //! the running artifact's is a no-op rather than a rewrite.
 
 use crate::artifact;
-use crate::http::{is_http, is_https, HttpClient, NetHttpClient};
+use crate::http::{is_http, is_https, NetHttpClient};
 use crate::manifest::Manifest;
 use crate::settings;
 use anyhow::{bail, Context, Result};

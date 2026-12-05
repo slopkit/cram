@@ -105,6 +105,16 @@ pub fn load(path: &Path) -> Result<Config> {
     Ok(cfg)
 }
 
+/// The `[[app]]` named `name` in a loaded manifest. Every command that takes an
+/// app name resolves it here, so a missing app reads the same everywhere and
+/// names the manifest it was looked up in.
+pub fn find_app<'a>(cfg: &'a Config, name: &str, path: &Path) -> Result<&'a App> {
+    cfg.apps
+        .iter()
+        .find(|app| app.name == name)
+        .with_context(|| format!("no app named `{name}` in {}", path.display()))
+}
+
 impl App {
     fn validate(&self) -> Result<()> {
         let mut errors = Vec::new();
