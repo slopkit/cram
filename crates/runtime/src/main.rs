@@ -53,7 +53,7 @@ fn run() -> Result<()> {
                 .context("this app does not define a process manager")?;
             store::ensure_mechanisms(&self_path)?;
             let private_store = store::private_store_requested();
-            let mechanism = mechanism::detect(private_store);
+            let mechanism = choose_mechanism(&manifest, private_store)?;
             prepare_store(&manifest, &mechanism, private_store)?;
             return exec(
                 &services.command,
@@ -68,7 +68,7 @@ fn run() -> Result<()> {
 
     store::ensure_mechanisms(&self_path)?;
     let private_store = store::private_store_requested();
-    let mechanism = mechanism::detect(private_store);
+    let mechanism = choose_mechanism(&manifest, private_store)?;
     prepare_store(&manifest, &mechanism, private_store)?;
     roots::write_root(&manifest)?;
     if !private_store {
@@ -80,6 +80,25 @@ fn run() -> Result<()> {
     let mut argv = vec![manifest.binary.path.clone()];
     argv.extend(extra);
     exec(&argv, &manifest, &mechanism, &self_path, private_store)
+}
+
+/// The mechanism to run the app under. When the host's `/nix/store` already
+/// holds every payload path and the private store holds none of them, there is
+/// nothing to bind, so the app runs directly instead of in a sandbox that would
+/// add nothing. That also keeps proot (a ptrace tracer) away from apps that
+/// trace their own children, which break under it. `CRAM_MECHANISM` still
+/// forces a mechanism.
+fn choose_mechanism(manifest: &Manifest, private_store: bool) -> Result<mechanism::Mechanism> {
+    if !private_store
+        && std::env::var_os("CRAM_MECHANISM").is_none()
+        && store::missing_entries(manifest).is_empty()
+    {
+        let all: Vec<&cram_core::manifest::PayloadEntry> = manifest.payload.iter().collect();
+        if store::private_binds(&all)?.is_empty() {
+            return Ok(mechanism::Mechanism::Direct);
+        }
+    }
+    Ok(mechanism::detect(private_store))
 }
 
 /// The parsed `update` flags: options to run with and the ref to persist first.

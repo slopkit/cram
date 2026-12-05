@@ -72,6 +72,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- An app whose payload paths are all in the host's `/nix/store` (and none in
+  the private store) now runs directly instead of under `bwrap`/`proot`, which
+  had nothing to bind. A `proot` fallback there broke apps that ptrace their
+  own children (jetlag segfaulted in proot's loader). `CRAM_MECHANISM` still
+  forces a mechanism.
 - `bwrap` now mounts a tmpfs overlay over the system `/nix/store` before
   creating per-path binds, so the bind mount points can be created in a store
   that is root-owned. The probe uses the same layout, so a host that refuses it
