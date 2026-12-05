@@ -195,7 +195,7 @@ fn real_path_in(private_store: &Path, store_path: &str) -> Result<PathBuf> {
 /// extracted into the private store.
 pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
     let store = store_dir().ok();
-    let db = db_path().ok();
+    let db = open_store_db();
     manifest
         .payload
         .iter()
@@ -203,7 +203,7 @@ pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
             if path_exists(Path::new(&entry.path)) {
                 return false;
             }
-            needs_extraction(store.as_deref(), db.as_deref(), entry)
+            needs_extraction(store.as_deref(), db.as_ref(), entry)
         })
         .collect()
 }
@@ -213,12 +213,20 @@ pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
 /// the app sees only the private store.
 pub fn private_missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
     let store = store_dir().ok();
-    let db = db_path().ok();
+    let db = open_store_db();
     manifest
         .payload
         .iter()
-        .filter(|entry| needs_extraction(store.as_deref(), db.as_deref(), entry))
+        .filter(|entry| needs_extraction(store.as_deref(), db.as_ref(), entry))
         .collect()
+}
+
+/// The store DB, or `None` when it cannot be opened. Callers treat that as "no
+/// path is registered": they re-extract rather than trust a store they cannot
+/// read.
+fn open_store_db() -> Option<crate::db::StoreDb> {
+    let path = db_path().ok()?;
+    crate::db::StoreDb::open(&path).ok().flatten()
 }
 
 /// Whether an entry still has to be extracted into the private store.
@@ -228,7 +236,11 @@ pub fn private_missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
 /// extraction has no row, so it is repaired instead of trusted. A caller
 /// without a resolvable store or DB path treats the entry as missing, and
 /// `missing_entries` layers the system-store shortcut on top.
-fn needs_extraction(store: Option<&Path>, db: Option<&Path>, entry: &PayloadEntry) -> bool {
+fn needs_extraction(
+    store: Option<&Path>,
+    db: Option<&crate::db::StoreDb>,
+    entry: &PayloadEntry,
+) -> bool {
     let (Some(store), Some(base)) = (store, path_basename(&entry.path)) else {
         return true;
     };
@@ -239,7 +251,8 @@ fn needs_extraction(store: Option<&Path>, db: Option<&Path>, entry: &PayloadEntr
     if !path_exists(&target) {
         return true;
     }
-    !crate::db::is_registered(db, &entry.path, &entry.nar_hash).unwrap_or(false)
+    !db.is_registered(&entry.path, &entry.nar_hash)
+        .unwrap_or(false)
 }
 
 /// Remove a store path or a stale extraction target, whatever its file type.
@@ -287,13 +300,14 @@ pub fn extract(zip_bytes: &[u8], entries: &[&PayloadEntry]) -> Result<usize> {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes.to_vec()))
         .context("embedded payload is not a valid ZIP")?;
     let db = db_path()?;
+    let store_db = crate::db::StoreDb::open(&db).ok().flatten();
 
     let mut extracted = Vec::new();
     for entry in entries {
         let base = path_basename(&entry.path)
             .with_context(|| format!("store path `{}` has no basename", entry.path))?;
         let target = store.join(base);
-        if !needs_extraction(Some(&store), Some(&db), entry) {
+        if !needs_extraction(Some(&store), store_db.as_ref(), entry) {
             continue;
         }
         // A partial target from a killed run must not survive as a directory
@@ -517,9 +531,12 @@ mod tests {
             references: Vec::new(),
         };
 
-        assert!(needs_extraction(Some(dir.path()), Some(&db), &entry));
+        assert!(needs_extraction(Some(dir.path()), None, &entry));
         crate::db::register_paths(&db, &[&entry]).unwrap();
-        assert!(!needs_extraction(Some(dir.path()), Some(&db), &entry));
+        let store_db = crate::db::StoreDb::open(&db)
+            .unwrap()
+            .expect("registering paths creates the DB");
+        assert!(!needs_extraction(Some(dir.path()), Some(&store_db), &entry));
     }
 
     #[test]

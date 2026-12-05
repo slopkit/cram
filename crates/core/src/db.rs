@@ -63,21 +63,46 @@ fn sri_to_db_hash(sri: &str) -> Result<String> {
 /// or partial store path. Treating that as "present" makes every later run skip
 /// it forever. The store DB is the completion marker.
 pub fn is_registered(db_path: &Path, path: &str, nar_hash_sri: &str) -> Result<bool> {
-    if !db_path.is_file() {
-        return Ok(false);
+    match StoreDb::open(db_path)? {
+        Some(db) => db.is_registered(path, nar_hash_sri),
+        None => Ok(false),
     }
-    let expected = sri_to_db_hash(nar_hash_sri)?;
-    let conn = Connection::open(db_path)
-        .with_context(|| format!("opening store DB {}", db_path.display()))?;
-    let found: Option<String> = conn
-        .query_row(
-            "select hash from ValidPaths where path = ?1",
-            params![path],
-            |row| row.get(0),
-        )
-        .optional()
-        .unwrap_or(None);
-    Ok(found.as_deref() == Some(expected.as_str()))
+}
+
+/// The store DB, opened once for a caller that asks about many paths.
+///
+/// Presence is asked per payload entry, and a launch may have hundreds. Opening
+/// SQLite once per entry would make the check cost one connection per path.
+pub(crate) struct StoreDb {
+    conn: Connection,
+}
+
+impl StoreDb {
+    /// Open the store DB. `None` means it does not exist yet, so nothing can be
+    /// registered and every path is missing.
+    pub(crate) fn open(db_path: &Path) -> Result<Option<Self>> {
+        if !db_path.is_file() {
+            return Ok(None);
+        }
+        let conn = Connection::open(db_path)
+            .with_context(|| format!("opening store DB {}", db_path.display()))?;
+        Ok(Some(Self { conn }))
+    }
+
+    /// Whether `path` is registered with exactly `nar_hash_sri`.
+    pub(crate) fn is_registered(&self, path: &str, nar_hash_sri: &str) -> Result<bool> {
+        let expected = sri_to_db_hash(nar_hash_sri)?;
+        let found: Option<String> = self
+            .conn
+            .query_row(
+                "select hash from ValidPaths where path = ?1",
+                params![path],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap_or(None);
+        Ok(found.as_deref() == Some(expected.as_str()))
+    }
 }
 
 /// Register extracted payload entries. Idempotent, and refreshes the hash when
@@ -233,6 +258,38 @@ mod tests {
         assert!(is_registered(&db, "/nix/store/aaa-a", &a.nar_hash).unwrap());
         assert!(!is_registered(&db, "/nix/store/aaa-a", &other).unwrap());
         assert!(!is_registered(&db, "/nix/store/bbb-b", &a.nar_hash).unwrap());
+    }
+
+    #[test]
+    fn the_handle_answers_the_same_as_the_free_function() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("db/db.sqlite");
+        let a = entry("/nix/store/aaa-a", &[]);
+
+        assert!(StoreDb::open(&db).unwrap().is_none(), "no DB yet");
+
+        register_paths(&db, &[&a]).unwrap();
+        let handle = StoreDb::open(&db)
+            .unwrap()
+            .expect("registration created it");
+        let other = {
+            use base64::Engine as _;
+            format!(
+                "sha256-{}",
+                base64::engine::general_purpose::STANDARD.encode([3u8; 32])
+            )
+        };
+        for (path, hash) in [
+            ("/nix/store/aaa-a", a.nar_hash.as_str()),
+            ("/nix/store/aaa-a", other.as_str()),
+            ("/nix/store/bbb-b", a.nar_hash.as_str()),
+        ] {
+            assert_eq!(
+                handle.is_registered(path, hash).unwrap(),
+                is_registered(&db, path, hash).unwrap(),
+                "{path} {hash}"
+            );
+        }
     }
 
     #[test]
