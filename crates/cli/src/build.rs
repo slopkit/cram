@@ -330,6 +330,7 @@ mod tests {
             bin: "bin/x".to_string(),
             process_manager: None,
             gc_max_age_days: None,
+            version_files: Vec::new(),
         }
     }
 

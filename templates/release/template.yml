@@ -32,6 +32,12 @@ spec:
     push_token:
       default: ""
       description: Name of the CI variable with write access to this project (for bump)
+    tag_format:
+      default: "{app}-v{version}"
+      description: >-
+        Tag `cram:bump` pushes, with `{app}` and `{version}` substituted. Use
+        "{version}" for bare `X.Y.Z` tags. `cram:release` accepts `<app>-vX.Y.Z`,
+        `vX.Y.Z` and `X.Y.Z` tags whatever this is set to
 ---
 # Fetch the static musl CLI, runtime, and mechanisms from the cram flake at the
 # pinned ref. Cram's own CI pushes these outputs to the SlopKit Attic cache, so
@@ -116,9 +122,14 @@ cram:release:
   script:
     - set -euo pipefail
     - APP="$[[ inputs.app ]]"
+    # `<app>-vX.Y.Z`, `vX.Y.Z` or a bare `X.Y.Z` all carry the version.
     - VERSION="${CI_COMMIT_TAG##*-v}"
+    - VERSION="${VERSION#v}"
     - ARTIFACT="${APP}-linux-amd64"
     - !reference [.cram:fetch-tool, script]
+    # The tag must agree with cram.toml and every `version_files` entry; a
+    # product that forgot to bump one fails here, before anything is built.
+    - '"$CRAM" version check --config "$[[ inputs.config ]]" "$APP" --expect "$CI_COMMIT_TAG"'
     - !reference [.cram:release-env, script]
     - |
       SIGN=()
@@ -178,8 +189,14 @@ cram:bump:
       if [ -z "$TOKEN" ]; then echo "push_token names CI variable '$name', but it is not set"; exit 1; fi
       git config user.email "cram@${CI_SERVER_HOST}"
       git config user.name "cram bump"
-      git add "$[[ inputs.config ]]"
+      FORMAT='$[[ inputs.tag_format ]]'
+      case "$FORMAT" in *'{version}'*) ;; *) echo "tag_format '$FORMAT' must contain {version}"; exit 1 ;; esac
+      TAG="${FORMAT//\{app\}/$APP}"
+      TAG="${TAG//\{version\}/$VERSION}"
+      # cram.toml and every `version_files` entry are tracked files that
+      # `cram bump` rewrote; `-u` stages them without the CI scratch dirs.
+      git add -u
       git commit -m "${APP} ${VERSION}"
-      git tag "${APP}-v${VERSION}"
+      git tag "$TAG"
       git push "https://oauth2:${TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" HEAD:main
-      git push "https://oauth2:${TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "refs/tags/${APP}-v${VERSION}"
+      git push "https://oauth2:${TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "refs/tags/${TAG}"

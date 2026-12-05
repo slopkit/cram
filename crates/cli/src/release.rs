@@ -89,10 +89,15 @@ pub fn artifact_file_name(app: &str) -> String {
     format!("{app}-linux-amd64")
 }
 
-/// `<app>-v<semver>` tags carry the version after the last `-v`.
+/// The version a release tag carries: `<app>-v1.2.3` (after the last `-v`),
+/// `v1.2.3`, or a bare `1.2.3`.
 pub fn version_from_tag(tag: &str) -> Option<&str> {
-    let (_, version) = tag.rsplit_once("-v")?;
-    (!version.is_empty()).then_some(version)
+    let starts_digit = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
+    if let Some((_, version)) = tag.rsplit_once("-v") {
+        return starts_digit(version).then_some(version);
+    }
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    starts_digit(version).then_some(version)
 }
 
 // ---------------------------------------------------------------- local-dir
@@ -458,7 +463,7 @@ pub(crate) struct ReleaseArgs {
     #[arg(long)]
     app: String,
     /// Version to release. Defaults to the version in `CI_COMMIT_TAG`
-    /// (`<app>-v<version>`), then the artifact's, then cram.toml's.
+    /// (`<app>-v<version>`, `v<version>` or `<version>`), then the artifact's, then cram.toml's.
     #[arg(long)]
     version: Option<String>,
     /// Channel to move. Defaults to the app's first channel.
@@ -779,8 +784,12 @@ mod tests {
     fn version_from_tag_takes_the_last_v_segment() {
         assert_eq!(version_from_tag("pot-v0.5.0"), Some("0.5.0"));
         assert_eq!(version_from_tag("rig-runtime-v1.2.3"), Some("1.2.3"));
-        assert_eq!(version_from_tag("0.1.0"), None);
+        assert_eq!(version_from_tag("0.1.0"), Some("0.1.0"));
+        assert_eq!(version_from_tag("v0.1.0"), Some("0.1.0"));
+        assert_eq!(version_from_tag("0.1.0-rc.1"), Some("0.1.0-rc.1"));
         assert_eq!(version_from_tag("pot-v"), None);
+        assert_eq!(version_from_tag("nightly"), None);
+        assert_eq!(version_from_tag("v"), None);
     }
 
     #[test]
