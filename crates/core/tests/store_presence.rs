@@ -23,6 +23,7 @@ fn manifest(payload: Vec<PayloadEntry>) -> Manifest {
             path: "/nix/store/x/bin/x".into(),
             argv: Vec::new(),
             cwd: None,
+            relocatable: false,
         },
         services: None,
         env: Default::default(),

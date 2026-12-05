@@ -174,6 +174,23 @@ pub(crate) fn path_exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
+/// Where a store path really is on this host: the system `/nix/store` copy when
+/// there is one, otherwise its copy in the private store. A relocatable binary
+/// runs from here, with no bwrap/proot to map the private store in.
+pub fn real_path(store_path: &str) -> Result<PathBuf> {
+    real_path_in(&store_dir()?, store_path)
+}
+
+fn real_path_in(private_store: &Path, store_path: &str) -> Result<PathBuf> {
+    if path_exists(Path::new(store_path)) {
+        return Ok(PathBuf::from(store_path));
+    }
+    let rest = store_path
+        .strip_prefix("/nix/store/")
+        .with_context(|| format!("{store_path} is not under /nix/store"))?;
+    Ok(private_store.join(rest))
+}
+
 /// Payload entries that are neither in the system store nor completely
 /// extracted into the private store.
 pub fn missing_entries(manifest: &Manifest) -> Vec<&PayloadEntry> {
@@ -400,6 +417,23 @@ mod tests {
             member: String::new(),
             references: Vec::new(),
         }
+    }
+
+    #[test]
+    fn real_path_prefers_the_system_store_then_the_private_one() {
+        let private = Path::new("/home/u/.local/share/cram/store");
+        let missing = "/nix/store/00000000000000000000000000000000-cram-test/bin/app";
+        assert_eq!(
+            real_path_in(private, missing).unwrap(),
+            private.join("00000000000000000000000000000000-cram-test/bin/app")
+        );
+        let present = tempfile::tempdir().unwrap();
+        let present = present.path().to_string_lossy().into_owned();
+        assert_eq!(
+            real_path_in(private, &present).unwrap(),
+            PathBuf::from(&present)
+        );
+        assert!(real_path_in(private, "/opt/not-a-store-path").is_err());
     }
 
     #[test]

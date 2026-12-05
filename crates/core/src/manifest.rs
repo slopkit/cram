@@ -88,6 +88,12 @@ pub struct BinarySpec {
     pub argv: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// The binary runs from wherever its store path was extracted, with no
+    /// bwrap/proot: it needs nothing at `/nix/store` (a static executable whose
+    /// store references are optional data). Set by `relocatable = true` in
+    /// cram.toml and checked at build time.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relocatable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

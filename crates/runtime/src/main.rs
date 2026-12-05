@@ -54,13 +54,14 @@ fn run() -> Result<()> {
             store::ensure_mechanisms(&self_path)?;
             let private_store = store::private_store_requested();
             let mechanism = choose_mechanism(&manifest, private_store)?;
-            prepare_store(&manifest, &mechanism, private_store)?;
+            prepare_store(&manifest, mechanism.virtualizes(), private_store)?;
             return exec(
                 &services.command,
                 &manifest,
                 &mechanism,
                 &self_path,
                 private_store,
+                false,
             );
         }
         _ => {}
@@ -68,8 +69,20 @@ fn run() -> Result<()> {
 
     store::ensure_mechanisms(&self_path)?;
     let private_store = store::private_store_requested();
-    let mechanism = choose_mechanism(&manifest, private_store)?;
-    prepare_store(&manifest, &mechanism, private_store)?;
+    // A relocatable binary needs nothing at /nix/store, so it runs from its
+    // real location with no mechanism: nothing it starts inherits a sandbox or
+    // proot's tracer.
+    let in_place = manifest.binary.relocatable;
+    let mechanism = if in_place {
+        mechanism::Mechanism::Direct
+    } else {
+        choose_mechanism(&manifest, private_store)?
+    };
+    prepare_store(
+        &manifest,
+        in_place || mechanism.virtualizes(),
+        private_store,
+    )?;
     roots::write_root(&manifest)?;
     if !private_store {
         // An embedded Nix writes paths that cram's roots do not cover; the
@@ -79,7 +92,14 @@ fn run() -> Result<()> {
 
     let mut argv = vec![manifest.binary.path.clone()];
     argv.extend(extra);
-    exec(&argv, &manifest, &mechanism, &self_path, private_store)
+    exec(
+        &argv,
+        &manifest,
+        &mechanism,
+        &self_path,
+        private_store,
+        in_place,
+    )
 }
 
 /// The mechanism to run the app under. When the host's `/nix/store` already
@@ -229,12 +249,10 @@ fn print_member(self_path: &Path, member: &str) -> Result<()> {
     Ok(())
 }
 
-/// Extract missing paths into the private store so they can be bound in.
-fn prepare_store(
-    manifest: &Manifest,
-    mechanism: &mechanism::Mechanism,
-    private_store: bool,
-) -> Result<()> {
+/// Extract missing paths into the private store so they can be bound in, or
+/// run from there in place. `usable` says whether an extracted path can be
+/// used at all: bound in by a mechanism, or run in place.
+fn prepare_store(manifest: &Manifest, usable: bool, private_store: bool) -> Result<()> {
     if private_store {
         store::ensure_store_dirs()?;
     }
@@ -246,7 +264,7 @@ fn prepare_store(
     if missing.is_empty() {
         return Ok(());
     }
-    if *mechanism == mechanism::Mechanism::Direct {
+    if !usable {
         bail!(
             "{} store path(s) are missing from the private store and no userspace \
              mechanism (bwrap/proot) is available to virtualize it",
@@ -352,8 +370,20 @@ fn exec(
     mechanism: &mechanism::Mechanism,
     self_path: &Path,
     private_store: bool,
+    in_place: bool,
 ) -> Result<()> {
-    let binds = if private_store {
+    let real_argv;
+    let argv = if in_place {
+        let mut rewritten = argv.to_vec();
+        rewritten[0] = store::real_path(&argv[0])?.display().to_string();
+        real_argv = rewritten;
+        &real_argv[..]
+    } else {
+        argv
+    };
+    let binds = if in_place {
+        Vec::new()
+    } else if private_store {
         store::private_store_binds()?
     } else {
         let all: Vec<&cram_core::manifest::PayloadEntry> = manifest.payload.iter().collect();
@@ -361,7 +391,7 @@ fn exec(
     };
 
     let mut command = mechanism::build_command(mechanism, &binds, argv)?;
-    command.envs(build_env(manifest, self_path, private_store)?);
+    command.envs(build_env(manifest, self_path, private_store, in_place)?);
 
     if let Some(cwd) = &manifest.binary.cwd {
         command.current_dir(cwd);
@@ -371,7 +401,11 @@ fn exec(
         eprintln!(
             "cram: mechanism={} store={} binds={} argv={:?}",
             mechanism.name(),
-            if private_store { "private" } else { "system" },
+            match (in_place, private_store) {
+                (true, _) => "in-place",
+                (false, true) => "private",
+                (false, false) => "system",
+            },
             binds.len(),
             argv
         );
@@ -385,6 +419,7 @@ fn build_env(
     manifest: &Manifest,
     self_path: &Path,
     private_store: bool,
+    in_place: bool,
 ) -> Result<BTreeMap<String, String>> {
     let mut env: BTreeMap<String, String> = BTreeMap::new();
     let entries: Vec<&cram_core::manifest::PayloadEntry> = manifest.payload.iter().collect();
@@ -392,13 +427,20 @@ fn build_env(
         Ok(private_store) => store::payload_bin_dirs(&private_store, &entries),
         Err(_) => Vec::new(),
     };
+    if in_place {
+        // Nothing maps the private store at /nix/store, so point at the copies.
+        path_entries = path_entries
+            .iter()
+            .map(|dir| store::real_path(dir).map(|p| p.display().to_string()))
+            .collect::<Result<_>>()?;
+    }
     if let Ok(existing) = std::env::var("PATH") {
         path_entries.push(existing);
     }
     env.insert("PATH".to_string(), path_entries.join(":"));
     env.insert("CRAM_SELF".to_string(), self_path.display().to_string());
 
-    if private_store {
+    if private_store && !in_place {
         // An embedded Nix (devenv links libnix) opens the store in process. Give
         // it the private store that is bound at /nix/store, no daemon, and no
         // sandbox: nested namespaces are unavailable where cram uses proot.
@@ -455,6 +497,7 @@ mod tests {
                 path: "/nix/store/x/bin/x".into(),
                 argv: Vec::new(),
                 cwd: None,
+                relocatable: false,
             },
             services: None,
             env: Default::default(),
@@ -473,14 +516,14 @@ mod tests {
 
     #[test]
     fn build_env_sets_cram_self_to_the_artifact_path() {
-        let env = build_env(&manifest(), Path::new("/hello"), false).unwrap();
+        let env = build_env(&manifest(), Path::new("/hello"), false, false).unwrap();
         assert_eq!(env.get("CRAM_SELF").map(String::as_str), Some("/hello"));
         assert!(!env.contains_key("NIX_REMOTE"));
     }
 
     #[test]
     fn private_store_env_forces_a_local_unsandboxed_nix() {
-        let env = build_env(&manifest(), Path::new("/hello"), true).unwrap();
+        let env = build_env(&manifest(), Path::new("/hello"), true, false).unwrap();
         assert_eq!(env.get("NIX_REMOTE").map(String::as_str), Some("local"));
         let config = env.get("NIX_CONFIG").map(String::as_str).unwrap();
         assert!(config.contains("sandbox = false"));

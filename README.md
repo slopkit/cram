@@ -121,6 +121,7 @@ bin      = "bin/rig-runtime"           # executable relative to the profile
 # process_manager  = ["devenv", "up"]
 # gc_max_age_days  = 30
 # version_files    = ["Cargo.lock", "crates/*/Cargo.toml", "packages/app/package.json"]
+# relocatable      = true              # static `bin` only: run it without bwrap/proot
 ```
 
 `[[app]]` entries are independent; `devenv` and `flake` are mutually exclusive
@@ -140,6 +141,22 @@ $ cram bump hello patch                     # 1.2.3 -> 1.2.4
 `cram bump <app> <major|minor|patch>` rewrites that app's `version` in place and
 prints the new version. The install's tracked update ref lives separately, in
 `$HOME/<app>/cram.json` (see [Update refs](#update-refs)).
+
+#### Running without a sandbox: `relocatable`
+
+By default the runtime makes the payload appear at `/nix/store`, through
+`bwrap`, or `proot` where user namespaces are unavailable. Everything the app
+starts inherits that. Under `proot` that includes its ptrace tracer, which breaks
+an app that traces its own children (a debugger, or jetlag's `run`).
+
+`relocatable = true` runs `bin` from wherever its store path really is (the
+system `/nix/store` copy, or the private store copy) with no mechanism at all.
+It suits a static executable whose store references are optional data, such as
+a `CGO_ENABLED=0` Go binary whose zoneinfo and MIME lookups fall back to the
+host's files. `cram build` refuses it for a script or a dynamically linked ELF,
+since their interpreter and libraries are store paths. Soft references cannot be
+told apart from hard ones, so whether the app works without them is the
+author's call. `services` still runs under a mechanism.
 
 #### Keeping other files in step: `version_files`
 

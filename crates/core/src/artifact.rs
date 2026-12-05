@@ -141,6 +141,7 @@ mod tests {
                 path: "/nix/store/xxx-demo/bin/demo".into(),
                 argv: Vec::new(),
                 cwd: None,
+                relocatable: false,
             },
             services: None,
             env: BTreeMap::new(),
