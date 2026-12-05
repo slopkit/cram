@@ -120,6 +120,7 @@ bin      = "bin/rig-runtime"           # executable relative to the profile
 # flake            = "nixpkgs#hello"   # alternative to `devenv`
 # process_manager  = ["devenv", "up"]
 # gc_max_age_days  = 30
+# version_files    = ["Cargo.lock", "crates/*/Cargo.toml", "packages/app/package.json"]
 ```
 
 `[[app]]` entries are independent; `devenv` and `flake` are mutually exclusive
@@ -139,6 +140,59 @@ $ cram bump hello patch                     # 1.2.3 -> 1.2.4
 `cram bump <app> <major|minor|patch>` rewrites that app's `version` in place and
 prints the new version. The install's tracked update ref lives separately, in
 `$HOME/<app>/cram.json` (see [Update refs](#update-refs)).
+
+#### Keeping other files in step: `version_files`
+
+A product usually states its version in more places than `cram.toml`: crate
+manifests, `Cargo.lock`, `package.json`, a Nix expression. List them per app and
+`cram bump` rewrites them together with `cram.toml`:
+
+```toml
+[[app]]
+name = "hunt"
+version = "0.1.0"
+# ...
+version_files = [
+  "Cargo.lock",
+  "crates/*/Cargo.toml",          # globs: `*`, `?` and `**`
+  "packages/hunt/package.json",
+  "packages/hunt/package-lock.json",
+  "nix/package.nix",
+]
+```
+
+Entries are paths or globs relative to the directory holding `cram.toml`. A
+literal path that is not a file, and a glob that matches nothing, are errors. `**`
+does not descend into hidden directories, `node_modules` or `target`, and
+`cram.toml` itself is skipped if a glob catches it. How a file is rewritten
+depends on its name:
+
+| File | What changes |
+| --- | --- |
+| `Cargo.lock` | `version = "<old>"` of `[[package]]` entries with **no `source`** (workspace and path packages), and the `"name <old>"` references to them. Registry packages that share the version are never touched. |
+| `package-lock.json`, `npm-shrinkwrap.json` | The top-level `"version"`, `packages[""]`, and `packages` entries outside `node_modules/` whose version is `<old>`. Every other byte is preserved. |
+| anything else | `<old>` where it is a whole quoted string (`"0.1.0"` or `'0.1.0'`) on a line that contains `version` in any case: `Cargo.toml` (`version = "…"` and `{ path = …, version = "…" }`), `package.json`, `version = "…";` in Nix, `pyproject.toml`. |
+
+The bump is all or nothing: every rewrite is computed first, and if any file does
+not carry the current version, `cram bump` lists each offender and writes nothing.
+Files are then staged and renamed into place, keeping their permissions.
+
+`cram version check [--config cram.toml] <app> [--expect <version>]` verifies that
+`cram.toml` and every `version_files` entry carry the app's version, and, with
+`--expect`, that it equals the given version. `--expect` takes a bare `1.2.3`,
+`v1.2.3` or `<app>-v1.2.3`, so `--expect "$CI_COMMIT_TAG"` works as is. Each file
+that disagrees is printed and the exit status is non-zero, so a product needs no
+hand-written version-check job. The check looks for the version, not for stale
+copies of an older one, so run `cargo metadata --locked` (or your build) as well
+if a path dependency's `version` could lag.
+
+```console
+$ cram bump hunt minor
+hunt 0.1.0 -> 0.2.0
+updated cram.toml and 7 version file(s)
+$ cram version check hunt --expect hunt-v0.2.0
+ok: hunt 0.2.0
+```
 
 ### Releasing
 
@@ -166,10 +220,33 @@ $ cram promote --app pot --version 0.5.0 --channel beta
   `url`, pointers are URL pointers like production; without one they hold the
   artifact itself, which the runtime also accepts.
 
-The version defaults to `--version`, then the `<app>-v<version>` tag in
-`CI_COMMIT_TAG`, then the artifact's, then `cram.toml`'s. The built artifact is
+The version defaults to `--version`, then the tag in `CI_COMMIT_TAG`
+(`<app>-v<version>`, `v<version>` or a bare `<version>`), then the artifact's, then `cram.toml`'s. The built artifact is
 always stamped with the released version, and a prebuilt `--artifact` whose
 name or version disagrees is refused.
+
+#### Releasing from CI
+
+The `slopkit/cram/release` component runs the whole flow. With `push_token` set
+to a CI variable that can push to the project, run a pipeline on the default
+branch with `CRAM_BUMP_PART=minor` (or `major`, `patch`): the manual `cram:bump`
+job runs `cram bump`, commits `cram.toml` and every `version_files` entry,
+tags the commit and pushes both. The tag pipeline's `cram:release` job then runs
+`cram version check --expect "$CI_COMMIT_TAG"` and fails on drift before it builds
+anything.
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/slopkit/cram/release@main
+    inputs:
+      app: hunt
+      push_token: HUNT_PUSH_TOKEN
+      tag_format: "{version}"        # bare 0.2.0 tags; default "{app}-v{version}"
+```
+
+`tag_format` is the tag `cram:bump` pushes, with `{app}` and `{version}`
+substituted (it must contain `{version}`). `cram:release` accepts any of
+`<app>-vX.Y.Z`, `vX.Y.Z` and `X.Y.Z`, whatever the format.
 
 ### Local development loop
 

@@ -6,6 +6,8 @@ mod config;
 mod dev;
 mod release;
 mod serve;
+mod version_files;
+mod versioning;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
@@ -53,13 +55,33 @@ enum Command {
         #[arg(long)]
         port: Option<u16>,
     },
-    /// Bump an app's version in cram.toml.
+    /// Bump an app's version in cram.toml and in its `version_files`.
     Bump {
         #[arg(long, default_value = "cram.toml")]
         config: PathBuf,
         app: String,
         /// major | minor | patch
         part: String,
+    },
+    /// Inspect an app's version across cram.toml and its `version_files`.
+    Version {
+        #[command(subcommand)]
+        command: VersionCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum VersionCommand {
+    /// Fail if cram.toml or any `version_files` entry disagrees with the
+    /// app's version (or with `--expect`).
+    Check {
+        #[arg(long, default_value = "cram.toml")]
+        config: PathBuf,
+        app: String,
+        /// The version the files must carry; accepts a tag (`1.2.3`,
+        /// `v1.2.3` or `<app>-v1.2.3`), e.g. `$CI_COMMIT_TAG`.
+        #[arg(long)]
+        expect: Option<String>,
     },
 }
 
@@ -136,45 +158,16 @@ fn run() -> Result<()> {
             proot: args.proot,
         }),
         Command::Serve { dir, port } => serve::run(dir, port),
-        Command::Bump { config, app, part } => bump(&config, &app, &part),
+        Command::Bump { config, app, part } => versioning::bump(&config, &app, &part),
+        Command::Version {
+            command:
+                VersionCommand::Check {
+                    config,
+                    app,
+                    expect,
+                },
+        } => versioning::check(&config, &app, expect.as_deref()),
     }
-}
-
-fn bump(path: &std::path::Path, app: &str, part: &str) -> Result<()> {
-    let cfg = config::load(path)?;
-    let current = &cfg
-        .apps
-        .iter()
-        .find(|a| a.name == app)
-        .with_context(|| format!("no app named `{app}`"))?
-        .version;
-    let mut it = current.split('.').map(|s| s.parse::<u64>());
-    let (mut maj, mut min, mut pat) = match (it.next(), it.next(), it.next()) {
-        (Some(Ok(a)), Some(Ok(b)), Some(Ok(c))) => (a, b, c),
-        _ => bail!("version `{current}` is not major.minor.patch"),
-    };
-    if it.next().is_some() {
-        bail!("version `{current}` has more than three components (major.minor.patch)");
-    }
-    match part {
-        "major" => {
-            maj += 1;
-            min = 0;
-            pat = 0;
-        }
-        "minor" => {
-            min += 1;
-            pat = 0;
-        }
-        "patch" => {
-            pat += 1;
-        }
-        other => bail!("unknown part `{other}` (major|minor|patch)"),
-    }
-    let new = format!("{maj}.{min}.{pat}");
-    config::write_version(path, app, &new)?;
-    eprintln!("{app} {current} -> {new}");
-    Ok(())
 }
 
 fn verify(path: &std::path::Path, pubkeys: &[String]) -> Result<()> {

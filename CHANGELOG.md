@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `version_files` per `[[app]]`: other files that carry the app's version
+  (paths or globs relative to `cram.toml`). `cram bump` rewrites them with
+  `cram.toml`, all or nothing: `Cargo.lock` local packages only (never
+  registry packages), `package-lock.json` root and workspace entries with its
+  formatting preserved, and quoted versions on `version` lines in any other
+  file. `cram version check <app> [--expect <tag>]` fails and names every file
+  that disagrees. The `release` component gains `tag_format` (default
+  `{app}-v{version}`, so `{version}` gives bare tags), `cram:bump` commits
+  every changed file, and `cram:release` checks the tag against all of them
+  and accepts `<app>-vX.Y.Z`, `vX.Y.Z` and `X.Y.Z` tags.
+
 - `cram dev`: watch a project's git-tracked files, release `<version>-dev.N`
   to a local `dev` channel through the same path as `cram release`, serve it
   on loopback, and keep a `$CRAM_DEV_HOME/bin/<app>` shim on the latest build

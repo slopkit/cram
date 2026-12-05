@@ -54,6 +54,11 @@ pub struct App {
     pub process_manager: Option<Vec<String>>,
     #[serde(default)]
     pub gc_max_age_days: Option<u64>,
+    /// Other files that carry this app's version: paths or globs relative to
+    /// the directory holding cram.toml. `cram bump` rewrites them with
+    /// cram.toml; `cram version check` verifies them.
+    #[serde(default)]
+    pub version_files: Vec<String>,
 }
 
 /// Where the update pointers live below an update domain's web root. The
@@ -112,6 +117,9 @@ impl App {
                 self.name
             )),
         }
+        if self.version_files.iter().any(|f| f.trim().is_empty()) {
+            errors.push(format!("app `{}`: empty `version_files` entry", self.name));
+        }
         if errors.is_empty() {
             Ok(())
         } else {
@@ -122,9 +130,18 @@ impl App {
 
 /// Rewrite the `version` value for the named `[[app]]` in place, preserving
 /// the document's formatting. Errors if no `[[app]]` is named `app`.
+#[cfg(test)]
 pub fn write_version(path: &Path, app: &str, new_version: &str) -> Result<()> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let updated = rewrite_version(&text, path, app, new_version)?;
+    std::fs::write(path, updated)?;
+    Ok(())
+}
+
+/// `text` (the contents of `path`) with the named `[[app]]`'s `version` set to
+/// `new_version`.
+pub fn rewrite_version(text: &str, path: &Path, app: &str, new_version: &str) -> Result<String> {
     let mut doc: toml_edit::DocumentMut = text
         .parse()
         .with_context(|| format!("parsing {}", path.display()))?;
@@ -143,8 +160,7 @@ pub fn write_version(path: &Path, app: &str, new_version: &str) -> Result<()> {
     if table.get("version").and_then(|v| v.as_str()) != Some(new_version) {
         bail!("failed to update `version` for app `{app}`");
     }
-    std::fs::write(path, doc.to_string())?;
-    Ok(())
+    Ok(doc.to_string())
 }
 
 #[cfg(test)]
