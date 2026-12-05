@@ -5,13 +5,6 @@ use crate::{config, manifest_base_dir, release, version_files};
 use anyhow::{bail, Context, Result};
 use std::path::Path;
 
-fn find_app<'a>(cfg: &'a config::Config, app: &str) -> Result<&'a config::App> {
-    cfg.apps
-        .iter()
-        .find(|a| a.name == app)
-        .with_context(|| format!("no app named `{app}`"))
-}
-
 /// `current` advanced by `part` (`major`, `minor` or `patch`).
 pub fn next_version(current: &str, part: &str) -> Result<String> {
     let mut it = current.split('.').map(|s| s.parse::<u64>());
@@ -43,7 +36,7 @@ pub fn next_version(current: &str, part: &str) -> Result<String> {
 /// version leaves the whole tree untouched.
 pub fn bump(path: &Path, app: &str, part: &str) -> Result<()> {
     let cfg = config::load(path)?;
-    let entry = find_app(&cfg, app)?;
+    let entry = config::find_app(&cfg, app, path)?;
     let current = entry.version.as_str();
     let new = next_version(current, part)?;
 
@@ -80,7 +73,7 @@ pub fn bump(path: &Path, app: &str, part: &str) -> Result<()> {
 /// `<app>-v1.2.3`) when given.
 pub fn check(path: &Path, app: &str, expect: Option<&str>) -> Result<()> {
     let cfg = config::load(path)?;
-    let entry = find_app(&cfg, app)?;
+    let entry = config::find_app(&cfg, app, path)?;
     let wanted = match expect {
         Some(tag) => release::version_from_tag(tag)
             .with_context(|| format!("`{tag}` is not a version or a version tag"))?,

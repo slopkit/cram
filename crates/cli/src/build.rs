@@ -93,15 +93,10 @@ fn build_from_config(args: &BuildArgs, path: &Path) -> Result<()> {
     let cfg = config::load(path)?;
     let base_dir = manifest_base_dir(path);
     let selected: Vec<&config::App> = match &args.app {
-        Some(name) => cfg.apps.iter().filter(|a| &a.name == name).collect(),
+        Some(name) => vec![config::find_app(&cfg, name, path)?],
+        // `config::load` rejects a manifest with no apps.
         None => cfg.apps.iter().collect(),
     };
-    if selected.is_empty() {
-        match &args.app {
-            Some(name) => bail!("no app named `{name}` in {}", path.display()),
-            None => bail!("{}: no [[app]] entries", path.display()),
-        }
-    }
     if args.app.is_none() && (args.sbom.is_some() || args.notices.is_some()) {
         bail!(
             "building all apps cannot share a single --sbom/--notices sidecar; pass --app <name>"

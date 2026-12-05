@@ -7,12 +7,6 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The rest of the runtime fetches through this trait so tests can substitute a
-/// fake without a network.
-pub trait HttpClient {
-    fn get(&self, url: &str) -> Result<Vec<u8>>;
-}
-
 /// Maximum number of `3xx` redirects followed before giving up.
 const MAX_REDIRECTS: usize = 10;
 
@@ -47,15 +41,6 @@ impl NetHttpClient {
     }
 }
 
-impl Default for NetHttpClient {
-    fn default() -> Self {
-        Self {
-            config: Arc::new(build_config()),
-            require_https: false,
-        }
-    }
-}
-
 /// Enforce the scheme floor before a request is sent. A redirect is followed by
 /// re-entering the loop, so this also guards every redirect target.
 fn enforce_scheme(url: &str, require_https: bool) -> Result<()> {
@@ -84,8 +69,10 @@ fn build_config() -> rustls::ClientConfig {
         .with_no_client_auth()
 }
 
-impl HttpClient for NetHttpClient {
-    fn get(&self, url: &str) -> Result<Vec<u8>> {
+impl NetHttpClient {
+    /// Fetch `url`, following up to [`MAX_REDIRECTS`] redirects and enforcing
+    /// the scheme floor on the URL and on every redirect target.
+    pub fn get(&self, url: &str) -> Result<Vec<u8>> {
         let mut current = url.to_string();
         for redirects in 0..=MAX_REDIRECTS {
             enforce_scheme(&current, self.require_https)?;
