@@ -59,6 +59,10 @@ pub struct App {
     /// cram.toml; `cram version check` verifies them.
     #[serde(default)]
     pub version_files: Vec<String>,
+    /// Run `bin` in place, without bwrap/proot. Only for a static executable
+    /// that needs nothing at `/nix/store`; `cram build` refuses anything else.
+    #[serde(default)]
+    pub relocatable: bool,
 }
 
 /// Where the update pointers live below an update domain's web root. The

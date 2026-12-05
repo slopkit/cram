@@ -11,7 +11,7 @@ use crate::sign;
 use anyhow::{bail, Context, Result};
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
@@ -25,6 +25,8 @@ pub struct BuildOptions {
     pub output: PathBuf,
     pub gc_max_age_days: u64,
     pub process_manager: Option<Vec<String>>,
+    /// Run the binary in place, without bwrap/proot. See [`check_relocatable`].
+    pub relocatable: bool,
     pub licenses: Vec<LicenseNotice>,
     pub update_url: Option<String>,
     /// minisign secret key used to sign the fingerprint.
@@ -49,6 +51,9 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
     let top = nix::realize(&opts.flake)?;
     let closure = nix::closure(&top)?;
     let binary_path = resolve_binary(&top, &opts.bin)?;
+    if opts.relocatable {
+        check_relocatable(Path::new(&binary_path))?;
+    }
     let built = payload::build(&closure)?;
     let fingerprint = fingerprint(&opts.name, &opts.version, &built.entries);
 
@@ -64,6 +69,7 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
             path: binary_path,
             argv: Vec::new(),
             cwd: None,
+            relocatable: opts.relocatable,
         },
         services: opts
             .process_manager
@@ -128,6 +134,61 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
     Ok(manifest)
 }
 
+/// Refuse `relocatable` for a binary that needs `/nix/store` to start: a
+/// script (its interpreter is a store path) or a dynamically linked ELF (its
+/// loader and libraries are). Soft references, such as data paths compiled
+/// into a static binary, cannot be told apart and are the author's call.
+pub fn check_relocatable(binary: &Path) -> Result<()> {
+    let bytes = std::fs::read(binary)
+        .with_context(|| format!("reading {} to check relocatable", binary.display()))?;
+    if bytes.starts_with(b"#!") {
+        bail!(
+            "`relocatable` needs a static executable, but {} is a script",
+            binary.display()
+        );
+    }
+    if let Some(interp) = elf_interpreter(&bytes)? {
+        bail!(
+            "`relocatable` needs a static executable, but {} is dynamically linked \
+             (interpreter {interp})",
+            binary.display()
+        );
+    }
+    Ok(())
+}
+
+/// The `PT_INTERP` of a little-endian ELF64, or `None` for a static one.
+fn elf_interpreter(bytes: &[u8]) -> Result<Option<String>> {
+    const PT_INTERP: u32 = 3;
+    if bytes.len() < 64 || &bytes[..4] != b"\x7fELF" {
+        bail!("not an ELF executable");
+    }
+    if bytes[4] != 2 || bytes[5] != 1 {
+        bail!("only little-endian ELF64 executables are supported");
+    }
+    let u16_at = |o: usize| u16::from_le_bytes([bytes[o], bytes[o + 1]]) as usize;
+    let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
+    let u64_at = |o: usize| u64::from_le_bytes(bytes[o..o + 8].try_into().unwrap()) as usize;
+    let (phoff, phentsize, phnum) = (u64_at(0x20), u16_at(0x36), u16_at(0x38));
+    for i in 0..phnum {
+        let ph = phoff + i * phentsize;
+        if ph + 0x28 > bytes.len() {
+            bail!("truncated ELF program headers");
+        }
+        if u32_at(ph) == PT_INTERP {
+            let (off, size) = (u64_at(ph + 0x08), u64_at(ph + 0x20));
+            let raw = bytes
+                .get(off..off + size)
+                .context("truncated ELF interpreter")?;
+            let interp = String::from_utf8_lossy(raw)
+                .trim_end_matches('\0')
+                .to_string();
+            return Ok(Some(interp));
+        }
+    }
+    Ok(None)
+}
+
 /// Resolve `--bin` to an absolute path: absolute as-is, otherwise relative to
 /// the flake's top-level output.
 fn resolve_binary(top: &str, bin: &str) -> Result<String> {
@@ -179,4 +240,47 @@ fn build_zip(
 
     let cursor = writer.finish()?;
     Ok(cursor.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A minimal little-endian ELF64 header with no program headers: static.
+    fn static_elf() -> Vec<u8> {
+        let mut elf = vec![0u8; 64];
+        elf[..4].copy_from_slice(b"\x7fELF");
+        elf[4] = 2; // ELFCLASS64
+        elf[5] = 1; // little-endian
+        elf
+    }
+
+    #[test]
+    fn relocatable_accepts_a_static_elf() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("app");
+        std::fs::write(&bin, static_elf()).unwrap();
+        check_relocatable(&bin).unwrap();
+    }
+
+    #[test]
+    fn relocatable_refuses_a_dynamic_elf() {
+        // This test binary is dynamically linked on the hosts cram builds on.
+        let exe = std::env::current_exe().unwrap();
+        let bytes = std::fs::read(&exe).unwrap();
+        if elf_interpreter(&bytes).unwrap().is_none() {
+            return; // a static test build has nothing to refuse
+        }
+        let err = check_relocatable(&exe).unwrap_err().to_string();
+        assert!(err.contains("dynamically linked"), "{err}");
+    }
+
+    #[test]
+    fn relocatable_refuses_a_script() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("app");
+        std::fs::write(&bin, "#!/nix/store/x-bash/bin/bash\necho hi\n").unwrap();
+        let err = check_relocatable(&bin).unwrap_err().to_string();
+        assert!(err.contains("script"), "{err}");
+    }
 }

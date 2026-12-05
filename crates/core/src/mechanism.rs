@@ -18,6 +18,11 @@ pub enum Mechanism {
 }
 
 impl Mechanism {
+    /// Whether it can make private-store paths appear at `/nix/store`.
+    pub fn virtualizes(&self) -> bool {
+        !matches!(self, Mechanism::Direct)
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             Mechanism::Direct => "direct",

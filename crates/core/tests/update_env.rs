@@ -22,6 +22,7 @@ fn manifest(version: &str, base: &str, public_key: Option<String>) -> Manifest {
             path: "/nix/store/x/bin/x".into(),
             argv: Vec::new(),
             cwd: None,
+            relocatable: false,
         },
         services: None,
         env: Default::default(),

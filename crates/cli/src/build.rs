@@ -58,6 +58,9 @@ pub(crate) struct BuildArgs {
     /// URL (file:// or http(s)://) a newer artifact can be fetched from on `update`.
     #[arg(long)]
     pub(crate) update_url: Option<String>,
+    /// Run the binary in place, without bwrap/proot (static executables only).
+    #[arg(long)]
+    pub(crate) relocatable: bool,
     /// minisign secret key file; signs the artifact fingerprint (and pins the
     /// matching public key for `update` verification).
     #[arg(long)]
@@ -188,6 +191,7 @@ struct ResolvedApp {
     gc_max_age_days: u64,
     process_manager: Option<Vec<String>>,
     update_url: Option<String>,
+    relocatable: bool,
 }
 
 /// Resolve the app-specific half of `BuildOptions`: source, identity, GC age,
@@ -217,6 +221,7 @@ fn resolve_app(
                     args.process_manager.as_deref(),
                 ),
                 update_url: Some(app.update_base()),
+                relocatable: app.relocatable,
             })
         }
         None => {
@@ -245,6 +250,7 @@ fn resolve_app(
                 gc_max_age_days: args.gc_max_age_days,
                 process_manager: args.process_manager.clone(),
                 update_url: args.update_url.clone(),
+                relocatable: args.relocatable,
             })
         }
     }
@@ -278,6 +284,7 @@ pub(crate) fn build_one(
         output: output.clone(),
         gc_max_age_days: resolved.gc_max_age_days,
         process_manager: resolved.process_manager,
+        relocatable: resolved.relocatable,
         licenses: Vec::new(),
         update_url: resolved.update_url,
         sign_with: sign,
@@ -331,6 +338,7 @@ mod tests {
             process_manager: None,
             gc_max_age_days: None,
             version_files: Vec::new(),
+            relocatable: false,
         }
     }
 

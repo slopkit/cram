@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `relocatable = true` per `[[app]]` (`--relocatable` for a single build): the
+  runtime runs `bin` from its real location, the system `/nix/store` copy or
+  the private store copy, with no `bwrap`/`proot`, so nothing the app starts
+  inherits a sandbox or proot's tracer. `cram build` refuses it for a script or
+  a dynamically linked ELF. Recorded as `binary.relocatable` in the manifest;
+  older runtimes ignore it.
+
 - `version_files` per `[[app]]`: other files that carry the app's version
   (paths or globs relative to `cram.toml`). `cram bump` rewrites them with
   `cram.toml`, all or nothing: `Cargo.lock` local packages only (never
@@ -72,6 +79,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- An app whose payload paths are all in the host's `/nix/store` (and none in
+  the private store) now runs directly instead of under `bwrap`/`proot`, which
+  had nothing to bind. A `proot` fallback there broke apps that ptrace their
+  own children (jetlag segfaulted in proot's loader). `CRAM_MECHANISM` still
+  forces a mechanism.
 - `bwrap` now mounts a tmpfs overlay over the system `/nix/store` before
   creating per-path binds, so the bind mount points can be created in a store
   that is root-owned. The probe uses the same layout, so a host that refuses it

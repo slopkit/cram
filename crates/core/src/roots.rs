@@ -91,6 +91,7 @@ mod tests {
                 path: "/nix/store/x/bin/x".into(),
                 argv: Vec::new(),
                 cwd: None,
+                relocatable: false,
             },
             services: None,
             env: Default::default(),
