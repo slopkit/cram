@@ -7,19 +7,19 @@
 # download and a tiny extraction, and nothing else to evaluate.
 { pkgs }:
 let
-  version = "1.30.0";
+  version = "2.0.0";
   releases = {
     x86_64-linux = {
       archive = "mbx-x86_64-unknown-linux-musl.tar.gz";
-      hash = "sha256-tSOpMk1Q/UNONV/Hpa9fcVXWKFTdalp0Fz1SZV8WjUU=";
+      hash = "sha256-REWqCjXLni6ueae4JfyEiDjbp/4jcyaZ5nVwh+H5l3E=";
     };
     aarch64-linux = {
       archive = "mbx-aarch64-unknown-linux-musl.tar.gz";
-      hash = "sha256-kAhEuYD549r3eNOKGQRigcw14HEIqcghvv72EwhG3x8=";
+      hash = "sha256-0Zf7EKqlExa1i+Pw8o+CyF+saNnMzlClOmMg2KDJI9o=";
     };
     aarch64-darwin = {
       archive = "mbx-aarch64-apple-darwin.tar.gz";
-      hash = "sha256-1blXIWyLYcLfkcnnqvX+vUXsdCdKYNNxTr4xbtwURUM=";
+      hash = "sha256-gHblme/15KpCQiZ8ExazK7P2DIYlaVXq3oWNKv2Xxjk=";
     };
   };
   release = releases.${pkgs.stdenv.hostPlatform.system} or null;
