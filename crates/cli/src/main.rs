@@ -30,7 +30,9 @@ enum Command {
     /// Validate the container of an artifact and, optionally, its signature.
     Verify {
         artifact: PathBuf,
-        /// Trusted minisign public key(s) to verify signatures against.
+        /// Trusted minisign public key(s) to verify signatures against: a
+        /// public key file (`cram keygen --public`, `minisign -p`) or the
+        /// base64 key itself.
         #[arg(long = "pubkey")]
         pubkeys: Vec<String>,
     },
@@ -170,7 +172,22 @@ fn run() -> Result<()> {
     }
 }
 
+/// A `--pubkey` value as the key text: the contents of the file it names,
+/// or the value itself when no such file exists (a bare base64 key).
+fn read_pubkey(value: &str) -> Result<String> {
+    let path = Path::new(value);
+    if path.is_file() {
+        return std::fs::read_to_string(path)
+            .with_context(|| format!("reading public key file {}", path.display()));
+    }
+    Ok(value.to_string())
+}
+
 fn verify(path: &std::path::Path, pubkeys: &[String]) -> Result<()> {
+    let pubkeys = pubkeys
+        .iter()
+        .map(|value| read_pubkey(value))
+        .collect::<Result<Vec<_>>>()?;
     let manifest = artifact::read_manifest_from_path(path)?;
     if manifest.schema_version != cram_core::manifest::SCHEMA_VERSION {
         bail!("unsupported schema version {}", manifest.schema_version);
@@ -195,7 +212,7 @@ fn verify(path: &std::path::Path, pubkeys: &[String]) -> Result<()> {
         let mut verified = false;
         let mut last: Option<String> = None;
         'outer: for signature in &manifest.signatures {
-            for key in pubkeys {
+            for key in &pubkeys {
                 match cram_core::sign::verify_fingerprint(
                     std::slice::from_ref(key),
                     &recomputed,
@@ -257,6 +274,18 @@ fn resolve_sign_path(var: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pubkey_is_read_from_a_file_or_taken_as_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let (secret, public) = (dir.path().join("k.sec"), dir.path().join("k.pub"));
+        cram_core::sign::generate_keypair(&secret, &public).unwrap();
+        let key = cram_core::sign::public_key_of(&secret).unwrap();
+        let from_file = read_pubkey(public.to_str().unwrap()).unwrap();
+        assert!(from_file.contains("minisign public key"));
+        assert!(from_file.contains(&key));
+        assert_eq!(read_pubkey(&key).unwrap(), key);
+    }
 
     #[test]
     fn manifest_base_dir_uses_manifest_parent() {
