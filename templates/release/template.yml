@@ -23,6 +23,11 @@ spec:
     website_token:
       default: ""
       description: Name of the CI variable with write access to website_project
+    website_root:
+      default: ""
+      description: >-
+        Web root inside website_project, e.g. "public" for an Astro site. Empty
+        uses website_root from cram.toml, else the repository root.
     website_optional:
       default: "false"
       description: >-
@@ -99,6 +104,7 @@ cram:cache:
     - export CRAM_RELEASE_TARGET=gitlab
     - export CRAM_WEBSITE_PROJECT="$[[ inputs.website_project ]]"
     - export CRAM_WEBSITE_OPTIONAL="$[[ inputs.website_optional ]]"
+    - export CRAM_WEBSITE_ROOT="$[[ inputs.website_root ]]"
     - |
       name="$[[ inputs.website_token ]]"
       if [ -n "$name" ]; then

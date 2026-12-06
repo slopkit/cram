@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `website_root` in `[project]` (`CRAM_WEBSITE_ROOT`, release component input
+  `website_root`): the directory of the website project served as the web
+  root. The gitlab target commits pointers below
+  `<website_root>/.well-known/cram`, so a site that builds from `public/`
+  keeps serving them at the same URL. Defaults to the repository root.
+
 - `relocatable = true` per `[[app]]` (`--relocatable` for a single build): the
   runtime runs `bin` from its real location, the system `/nix/store` copy or
   the private store copy, with no `bwrap`/`proot`, so nothing the app starts

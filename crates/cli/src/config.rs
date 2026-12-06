@@ -23,6 +23,10 @@ pub struct Project {
     /// `true` when the app deliberately has no update domain, so a release
     /// that writes no channel pointer is not a warning.
     pub website_optional: Option<bool>,
+    /// Directory of the website project that is served as the update domain's
+    /// web root, e.g. `public` for an Astro site. Pointers are committed below
+    /// `<website_root>/.well-known/cram`; the URL they resolve at is unchanged.
+    pub website_root: Option<String>,
 }
 
 /// Where `cram release` publishes. Every key can be overridden by the

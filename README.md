@@ -102,6 +102,7 @@ sign_key      = "CRAM_SIGN_KEY"        # CI file variable: minisign secret key
 website       = "slopkit/rig-website"  # GitLab project owning the app domain
 website_token = "CRAM_WEBSITE_TOKEN"   # env var holding a token with write access to `website`
 # website_optional = true              # this app has no update domain on purpose
+# website_root  = "public"             # web root inside `website` (CRAM_WEBSITE_ROOT); default "."
 
 [release]                              # optional; every key has an env override
 # target = "gitlab"                    # or "local-dir"          (CRAM_RELEASE_TARGET)
@@ -229,7 +230,10 @@ $ cram promote --app pot --version 0.5.0 --channel beta
   `CRAM_GITLAB_TOKEN`) and commits `.well-known/cram/versions/<version>` and
   `.well-known/cram/channels/<channel>` into the website project: `website` in
   `[project]` or `CRAM_WEBSITE_PROJECT`, with the token named by
-  `website_token` or in `CRAM_WEBSITE_TOKEN`. It shells out to `curl` and `git`.
+  `website_token` or in `CRAM_WEBSITE_TOKEN`. The pointers land below
+  `website_root` (`CRAM_WEBSITE_ROOT`), the directory the site serves as its web
+  root: `.` by default, `public` for a site built with Astro. It shells out to
+  `curl` and `git`.
   With no website project, the release exits 42 ("published, but no channel
   moved") unless `website_optional` / `CRAM_WEBSITE_OPTIONAL=true`.
 - **`local-dir`**. Mirrors the same layout into a directory that stands in for
