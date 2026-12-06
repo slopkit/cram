@@ -239,6 +239,8 @@ pub struct Website {
     /// Full clone URL, overriding the one derived from the server host.
     pub clone_url: Option<String>,
     pub branch: String,
+    /// Web root inside the website project, relative; `.` for the repo root.
+    pub root: String,
 }
 
 pub struct Gitlab {
@@ -350,7 +352,11 @@ impl Gitlab {
         )?;
 
         for (kind, name) in pointer_files(version, channel) {
-            let path = repo.join(POINTER_ROOT).join(kind).join(name);
+            let path = repo
+                .join(&website.root)
+                .join(POINTER_ROOT)
+                .join(kind)
+                .join(name);
             std::fs::create_dir_all(path.parent().expect("pointer path has a parent"))?;
             std::fs::write(&path, &url).with_context(|| format!("writing {}", path.display()))?;
         }
@@ -412,8 +418,10 @@ impl Target for Gitlab {
         ];
         match &self.website {
             Some(w) => lines.push(format!(
-                "pointers: {}/{POINTER_ROOT}/{{{VERSIONS}/{version},{CHANNELS}/{channel}}} on {}",
-                w.project, w.branch
+                "pointers: {}/{}{POINTER_ROOT}/{{{VERSIONS}/{version},{CHANNELS}/{channel}}} on {}",
+                w.project,
+                root_prefix(&w.root),
+                w.branch
             )),
             None => lines.push("pointers: none (no website project)".to_string()),
         }
@@ -607,6 +615,10 @@ fn resolve_target(
                         clone_url: env_nonempty("CRAM_WEBSITE_URL"),
                         branch: env_nonempty("CRAM_WEBSITE_BRANCH")
                             .unwrap_or_else(|| "main".to_string()),
+                        root: website_root(
+                            env_nonempty("CRAM_WEBSITE_ROOT")
+                                .or_else(|| cfg.project.website_root.clone()),
+                        )?,
                     })
                 }
             };
@@ -623,6 +635,28 @@ fn resolve_target(
                 website_optional,
             }))
         }
+    }
+}
+
+/// Validates `website_root`: a relative path inside the website project.
+fn website_root(root: Option<String>) -> Result<String> {
+    let root = root.unwrap_or_else(|| ".".to_string());
+    let path = Path::new(&root);
+    if path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        bail!("website_root `{root}` must be a relative path inside the website project");
+    }
+    Ok(root)
+}
+
+/// `root` as a path prefix for messages: empty for the repo root.
+fn root_prefix(root: &str) -> String {
+    match root.trim_end_matches('/') {
+        "" | "." => String::new(),
+        root => format!("{root}/"),
     }
 }
 
@@ -778,6 +812,17 @@ mod tests {
             pointer_files("1.2.3", "beta"),
             [(VERSIONS, "1.2.3"), (CHANNELS, "beta")]
         );
+    }
+
+    #[test]
+    fn website_root_defaults_to_the_repo_root_and_stays_inside_it() {
+        assert_eq!(website_root(None).unwrap(), ".");
+        assert_eq!(website_root(Some("public".into())).unwrap(), "public");
+        for bad in ["/srv/www", "../other", "public/../../x"] {
+            assert!(website_root(Some(bad.into())).is_err(), "{bad}");
+        }
+        assert_eq!(root_prefix("."), "");
+        assert_eq!(root_prefix("public/"), "public/");
     }
 
     #[test]
