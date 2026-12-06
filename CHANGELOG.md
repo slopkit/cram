@@ -79,6 +79,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- `cram verify --pubkey cram.pub` reads the public key file, as the README
+  shows; it used to accept only the bare base64 key and reported the file as
+  an "invalid minisign public key".
+
 - An app whose payload paths are all in the host's `/nix/store` (and none in
   the private store) now runs directly instead of under `bwrap`/`proot`, which
   had nothing to bind. A `proot` fallback there broke apps that ptrace their
