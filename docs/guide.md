@@ -483,6 +483,19 @@ build`. On the default branch and on tags it also publishes the binaries to the
 `cram` package registry and pushes the suite's store paths to the SlopKit Attic
 cache, so consumers substitute instead of compiling.
 
+Cram is also released as a Cram file, by its own release component:
+`.gitlab-ci.yml` includes `templates/release/template.yml` from this checkout
+for the app `cram` in `cram.toml` (`.#cram`, relocatable). Releasing is the
+same as for any product: run a pipeline on `main` with `CRAM_BUMP_PART`, play
+`cram:bump`, and it bumps `cram.toml`, `Cargo.toml`, `Cargo.lock` and
+`flake.nix`, then pushes a bare `X.Y.Z` tag. That tag publishes the CI/CD
+Catalog component, and its `cram:release` job, built from the tag
+(`cram_ref: $CI_COMMIT_REF_NAME`), uploads `cram/<version>/cram-linux-amd64` and
+commits the pointers to `public/.well-known/cram/` in `slopkit/cram-website`.
+`https://cram.slopkit.dev/install.sh` installs from them. The jobs need
+`CRAM_WEBSITE_TOKEN` (write access to `slopkit/cram-website`) and
+`CRAM_PUSH_TOKEN` (write access to this project) as CI/CD variables.
+
 The check job compiles through [mr boxington](https://mr-boxington.jdx.dev/)
 (`mbx`), which restores compiler outputs from the shared cache server on omega
 (`https://mbx-cache.techtailors.net`, namespace `slopkit/cram`). The client is

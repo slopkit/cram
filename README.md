@@ -8,7 +8,17 @@ Cram packs a Nix flake output or a devenv environment into one Linux executable 
 
 ## Install
 
-Cram runs on Linux. The machine that builds a file needs Nix; the machine that runs it does not.
+Cram runs on Linux. The machine that builds a file needs Nix; the machine that runs it does not. Cram is itself released as a Cram file:
+
+```console
+$ curl -fsSL https://cram.slopkit.dev/install.sh | sh
+$ cram --version
+cram 0.1.0
+```
+
+The script installs the newest stable release to `~/.local/bin/cram` and checks its SHA-256. `cram update` replaces it with a later release.
+
+To build it from source instead:
 
 ```console
 $ git clone https://github.com/slopkit/cram.git
