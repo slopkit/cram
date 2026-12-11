@@ -10,7 +10,6 @@
       "locked": {
         "lastModified": 1791212867,
         "narHash": "sha256-CV+ITEx4/ZgSl4M2pMsSasxpmAulVEwRE/e4zIEMsgs=",
-        "ref": "refs/heads/main",
         "rev": "4481ecf9da1c81b092c43f0245583da283a789f9",
         "revCount": 7,
         "type": "git",
@@ -32,7 +31,6 @@
       "locked": {
         "lastModified": 1791212853,
         "narHash": "sha256-XwjzvTkm//MeXJqiqOQs8l24TqW7HrgVaNNuAbpX5w0=",
-        "ref": "refs/heads/main",
         "rev": "59f571b990254b3e734bac13c5e75f97ca52ef85",
         "revCount": 6,
         "type": "git",
@@ -54,7 +52,6 @@
       "locked": {
         "lastModified": 1791212788,
         "narHash": "sha256-omT+3zA4Mq9cxhtFaqUnI8Efnh5vryZMo+m0X/enqHw=",
-        "ref": "refs/heads/main",
         "rev": "ea93ea2a91be7f8ba1826a25330e57ad4edce8b7",
         "revCount": 6,
         "type": "git",
@@ -243,7 +240,6 @@
       "locked": {
         "lastModified": 1791212831,
         "narHash": "sha256-uaZFQbMF14jju0gLxlk+ecvdpgRVJi3+/hR+C0AwZN0=",
-        "ref": "refs/heads/main",
         "rev": "a62a580cd71a6670da3a0b989eccdc7531b550f1",
         "revCount": 6,
         "type": "git",
@@ -270,11 +266,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796228890,
-        "narHash": "sha256-faUKt1h9YsgD297YVubEONouvopJa2JgtNjb4YBsAh8=",
+        "lastModified": 1796907397,
+        "narHash": "sha256-vdQ1hF/QZovs5wYMovSPNoBfkslzdHY2BOEz8NwByTQ=",
         "owner": "cachix",
         "repo": "devenv",
-        "rev": "a025877b8bdbb50e5c372a91414f8351ad35e442",
+        "rev": "a5351a46b6f0b38d16cb6ba31855470fa4d96db2",
         "type": "github"
       },
       "original": {
@@ -372,7 +368,6 @@
       "locked": {
         "lastModified": 1791383377,
         "narHash": "sha256-/D7hHOmU10CVHF7bFTAvCsHDeP8tmee8oHx7dxhZbXw=",
-        "ref": "refs/heads/main",
         "rev": "4d3e83db41f6501fe2cc45186f521085ee6c40e4",
         "revCount": 3,
         "type": "git",
@@ -460,7 +455,6 @@
       "locked": {
         "lastModified": 1791213101,
         "narHash": "sha256-W7oukU8p4SrlpTAaryZJPceZNbXu717e3rmULEqvf0E=",
-        "ref": "refs/heads/main",
         "rev": "90aebd14233f59c663b7f9f420bbd84afe7fe090",
         "revCount": 6,
         "type": "git",
@@ -518,7 +512,6 @@
       "locked": {
         "lastModified": 1791369984,
         "narHash": "sha256-NX85j+jtqo+NlN+oun+nWmzKu/nrQA/NbrmVr7YwwFc=",
-        "ref": "refs/heads/main",
         "rev": "540841b1c31f9de49eaa2fc2df5af5ff42e7235b",
         "revCount": 296,
         "type": "git",
@@ -580,7 +573,6 @@
       "locked": {
         "lastModified": 1791212845,
         "narHash": "sha256-EAK9GkyihTgQR1eIvc29BS/CaQBwPqchchGZxQy9yfg=",
-        "ref": "refs/heads/main",
         "rev": "f939969dbf78930417bbb09c19823ef555a6d225",
         "revCount": 6,
         "type": "git",
@@ -602,7 +594,6 @@
       "locked": {
         "lastModified": 1791371866,
         "narHash": "sha256-tIVhBJY787lfg6niHPCT6hWp8mN2Z3/oBNr1tXzTBqo=",
-        "ref": "refs/heads/main",
         "rev": "590ac89bb295d4fa9e6905bd069ba20bd3b2191e",
         "revCount": 2,
         "type": "git",
@@ -619,7 +610,6 @@
       "locked": {
         "lastModified": 1791375055,
         "narHash": "sha256-38baES9YUYrTukGVLJfKShMHUH45nwmaE5fLymfmzW4=",
-        "ref": "refs/heads/main",
         "rev": "d3e83395033b90add893587ec564997ff7c28637",
         "revCount": 10,
         "type": "git",
@@ -636,7 +626,6 @@
       "locked": {
         "lastModified": 1791054026,
         "narHash": "sha256-8eC5qZK6csYAqFMh8TUfFHGgM8rHnKCb8M0Vjz64A5Y=",
-        "ref": "refs/heads/main",
         "rev": "ddf7f3ef77967be06dea3da796a1b66a3d0cd12e",
         "revCount": 4,
         "type": "git",
@@ -651,16 +640,16 @@
     "slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-rust": {
       "flake": false,
       "locked": {
-        "lastModified": 1791187839,
-        "narHash": "sha256-oxmXWZ38H3ZLg2VbrnU8QRSeN0gzshhu9jM8sQMtB3U=",
+        "lastModified": 1796974078,
+        "narHash": "sha256-r50cUsudhupBXwx5uF8AVRunYnz4J4VZcnPQ9bGkQ5k=",
         "ref": "refs/heads/main",
-        "rev": "af9f6c75b2b396f36718973d9156c2d3717f8103",
-        "revCount": 5,
+        "rev": "6323ad5633d2754dbe682a656cbf6a7dd471ad6e",
+        "revCount": 11,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-rules"
       },
       "original": {
-        "rev": "af9f6c75b2b396f36718973d9156c2d3717f8103",
+        "rev": "6323ad5633d2754dbe682a656cbf6a7dd471ad6e",
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/protector-rules"
       }
@@ -675,7 +664,6 @@
       "locked": {
         "lastModified": 1791212836,
         "narHash": "sha256-cLS4vRaN+uozrdakZSmY5u/XfMytpbuUfKbPVgP7sE0=",
-        "ref": "refs/heads/main",
         "rev": "fe226b6f2926e4c3f3dbb9409afae02412a25bd9",
         "revCount": 6,
         "type": "git",

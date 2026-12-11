@@ -6,7 +6,7 @@
   bundles.slopkit-rust = {
     repo = "gitlab:gitlab.techtailors.net/slopkit/protector-rules";
     subdir = "packs/rust";
-    pin = "=0.1.2";
+    pin = "=0.1.5";
   };
   bundles.slopkit-nix = {
     repo = "gitlab:gitlab.techtailors.net/slopkit/protector-rules";

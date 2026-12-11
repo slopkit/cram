@@ -57,7 +57,7 @@
       flake = false;
     };
     slug-gitlab-gitlab-techtailors-net-slopkit-protector-rules__packs-rust = {
-      url = "git+https://gitlab.techtailors.net/slopkit/protector-rules?rev=af9f6c75b2b396f36718973d9156c2d3717f8103";
+      url = "git+https://gitlab.techtailors.net/slopkit/protector-rules?rev=6323ad5633d2754dbe682a656cbf6a7dd471ad6e";
       flake = false;
     };
   };

@@ -48,7 +48,9 @@ pub fn locate_zip<R: Read + Seek>(reader: &mut R) -> Result<(u64, u64)> {
     if &trailer[8..16] != TRAILER_MAGIC {
         bail!("missing payload trailer: not a cram artifact");
     }
-    let zip_len = u64::from_le_bytes(trailer[0..8].try_into().unwrap());
+    let mut zip_len = [0u8; 8];
+    zip_len.copy_from_slice(&trailer[0..8]);
+    let zip_len = u64::from_le_bytes(zip_len);
     let zip_start = file_len
         .checked_sub(TRAILER_LEN)
         .and_then(|n| n.checked_sub(zip_len))

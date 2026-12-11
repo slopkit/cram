@@ -236,7 +236,9 @@ fn locate_cargo_lock(
         if !in_package {
             continue;
         }
-        let pkg = packages.last_mut().expect("in_package implies an entry");
+        let Some(pkg) = packages.last_mut() else {
+            continue;
+        };
         if let Some((value, _)) = toml_string_assignment(line, "name") {
             pkg.name = value.to_string();
         } else if let Some((value, range)) = toml_string_assignment(line, "version") {
@@ -276,7 +278,10 @@ fn locate_cargo_lock(
                 continue;
             };
             if v == version && local.contains(name) {
-                let at = start + line.find(inner).expect("inner is a slice of line");
+                let Some(offset) = line.find(inner) else {
+                    continue;
+                };
+                let at = start + offset;
                 found.push(at + name.len() + 1..at + inner.len());
             }
         }

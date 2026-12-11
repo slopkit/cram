@@ -357,7 +357,9 @@ impl Gitlab {
                 .join(POINTER_ROOT)
                 .join(kind)
                 .join(name);
-            std::fs::create_dir_all(path.parent().expect("pointer path has a parent"))?;
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
             std::fs::write(&path, &url).with_context(|| format!("writing {}", path.display()))?;
         }
         git(&repo, &["add", "-A"], &secrets)?;
