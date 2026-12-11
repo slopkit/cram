@@ -474,3 +474,101 @@ fn drift_reports_each_disagreeing_file() {
     assert!(d.iter().any(|l| l.starts_with("old.toml")));
     assert!(d.iter().any(|l| l.starts_with("Cargo.lock")));
 }
+
+/// A lock whose local packages all sit at 0.6.0: the app, a workspace member,
+/// a path dependency of the member, and a vendored crate patched in by path.
+const WORKSPACE_LOCK: &str = r#"version = 4
+
+[[package]]
+name = "app"
+version = "0.6.0"
+dependencies = [
+ "core",
+ "twig",
+]
+
+[[package]]
+name = "core"
+version = "0.6.0"
+dependencies = [
+ "util",
+]
+
+[[package]]
+name = "twig"
+version = "0.6.0"
+
+[[package]]
+name = "util"
+version = "0.6.0"
+"#;
+
+fn bump_lock(files: &[(&str, &str)]) -> String {
+    let mut all = files.to_vec();
+    all.push((
+        "cram.toml",
+        "[[app]]\nname = \"app\"\nversion = \"0.6.0\"\n",
+    ));
+    all.push(("Cargo.lock", WORKSPACE_LOCK));
+    let dir = tree(&all);
+    let base = dir.path();
+    let rewrites = plan(
+        base,
+        &base.join("cram.toml"),
+        &patterns(&["Cargo.lock"]),
+        "0.6.0",
+        "0.6.1",
+    )
+    .unwrap();
+    rewrites.into_iter().next().unwrap().new_text
+}
+
+fn lock_version<'a>(lock: &'a str, name: &str) -> &'a str {
+    let needle = format!("name = \"{name}\"\nversion = \"");
+    let rest = &lock[lock.find(&needle).unwrap() + needle.len()..];
+    &rest[..rest.find('"').unwrap()]
+}
+
+#[test]
+fn cargo_lock_keeps_a_patched_vendored_crate_at_its_own_version() {
+    let out = bump_lock(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.6.0\"\n\n[dependencies]\ntwig = \"=0.6.0\"\n\n[patch.crates-io]\ntwig = { path = \"vendor/twig\" }\n",
+        ),
+        ("vendor/twig/Cargo.toml", "[package]\nname = \"twig\"\nversion = \"0.6.0\"\n"),
+    ]);
+    assert_eq!(lock_version(&out, "app"), "0.6.1");
+    assert_eq!(lock_version(&out, "twig"), "0.6.0");
+    // Without workspace members, neither do the others move.
+    assert_eq!(lock_version(&out, "core"), "0.6.0");
+    assert_eq!(lock_version(&out, "util"), "0.6.0");
+}
+
+#[test]
+fn cargo_lock_follows_members_and_their_path_dependencies() {
+    let out = bump_lock(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.6.0\"\n\n[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.dependencies]\nutil = { path = \"libs/util\" }\n\n[patch.crates-io]\ntwig = { path = \"vendor/twig\" }\n",
+        ),
+        (
+            "crates/core/Cargo.toml",
+            "[package]\nname = \"core\"\nversion = \"0.6.0\"\n\n[dependencies]\nutil.workspace = true\n",
+        ),
+        ("libs/util/Cargo.toml", "[package]\nname = \"util\"\nversion = \"0.6.0\"\n"),
+        ("vendor/twig/Cargo.toml", "[package]\nname = \"twig\"\nversion = \"0.6.0\"\n"),
+    ]);
+    for name in ["app", "core", "util"] {
+        assert_eq!(lock_version(&out, name), "0.6.1", "{name}");
+    }
+    assert_eq!(lock_version(&out, "twig"), "0.6.0");
+}
+
+#[test]
+fn cargo_lock_without_a_cargo_toml_rewrites_every_local_package() {
+    let out = bump_lock(&[]);
+    for name in ["app", "core", "twig", "util"] {
+        assert_eq!(lock_version(&out, name), "0.6.1", "{name}");
+    }
+}

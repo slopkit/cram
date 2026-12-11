@@ -21,8 +21,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - `version_files` per `[[app]]`: other files that carry the app's version
   (paths or globs relative to `cram.toml`). `cram bump` rewrites them with
-  `cram.toml`, all or nothing: `Cargo.lock` local packages only (never
-  registry packages), `package-lock.json` root and workspace entries with its
+  `cram.toml`, all or nothing: `Cargo.lock` workspace members only (never
+  registry packages, nor a vendored crate patched in by path),
+  `package-lock.json` root and workspace entries with its
   formatting preserved, and quoted versions on `version` lines in any other
   file. `cram version check <app> [--expect <tag>]` fails and names every file
   that disagrees. The `release` component gains `tag_format` (default

@@ -7,7 +7,9 @@
 //! - `Cargo.lock`: only `[[package]]` entries that have no `source`
 //!   (workspace and path packages), plus the unqualified `"name <version>"`
 //!   references to them in `dependencies`. Registry packages that happen to
-//!   share the version are never touched.
+//!   share the version are never touched. When a `Cargo.toml` sits beside the
+//!   lock, only its workspace members count, so a vendored crate patched in
+//!   by path keeps its own version even when it equals the app's.
 //! - `package-lock.json` / `npm-shrinkwrap.json`: the top-level `"version"`,
 //!   and the `version` of `packages[""]` and of every `packages` entry outside
 //!   `node_modules/`, with every other byte preserved.
@@ -33,10 +35,124 @@ const SKIPPED_DIRS: &[&str] = &["node_modules", "target"];
 /// `name`. Empty when the file does not carry that version.
 pub fn locate(name: &str, text: &str, version: &str) -> Result<Vec<Range<usize>>> {
     match name {
-        "Cargo.lock" => Ok(locate_cargo_lock(text, version)),
+        "Cargo.lock" => Ok(locate_cargo_lock(text, version, None)),
         "package-lock.json" | "npm-shrinkwrap.json" => locate_package_lock(text, version),
         _ => Ok(locate_generic(text, version)),
     }
+}
+
+/// [`locate`] for the file at `path`: a `Cargo.lock` is narrowed to the
+/// members of the workspace whose `Cargo.toml` sits beside it.
+fn locate_file(path: &Path, text: &str, version: &str) -> Result<Vec<Range<usize>>> {
+    let name = file_name(path);
+    if name == "Cargo.lock" {
+        let members = path.parent().and_then(workspace_members);
+        return Ok(locate_cargo_lock(text, version, members.as_ref()));
+    }
+    locate(&name, text, version)
+}
+
+/// The package names of the Cargo workspace rooted at `root`: its own
+/// package, its `workspace.members` (minus `exclude`), and every path
+/// dependency of those that lies inside `root`, as Cargo counts them. `None`
+/// when `root` has no readable `Cargo.toml` or no package was found.
+fn workspace_members(root: &Path) -> Option<HashSet<String>> {
+    let root = normalize(root);
+    let root = root.as_path();
+    let read = |dir: &Path| -> Option<toml::Value> {
+        let text = std::fs::read_to_string(dir.join("Cargo.toml")).ok()?;
+        toml::from_str(&text).ok()
+    };
+    let top = read(root)?;
+    let workspace = top.get("workspace");
+    let shared_deps = workspace.and_then(|w| w.get("dependencies"));
+    let excluded: Vec<PathBuf> = workspace
+        .and_then(|w| w.get("exclude"))
+        .and_then(|e| e.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.as_str())
+        .map(|e| normalize(&root.join(e)))
+        .collect();
+
+    let mut queue = vec![root.to_path_buf()];
+    for pattern in workspace
+        .and_then(|w| w.get("members"))
+        .and_then(|m| m.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.as_str())
+    {
+        let mut parts: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
+        parts.push("Cargo.toml");
+        let mut found = Vec::new();
+        if walk(root, &parts, &mut found).is_ok() {
+            queue.extend(
+                found
+                    .iter()
+                    .filter_map(|m| m.parent())
+                    .map(Path::to_path_buf),
+            );
+        }
+    }
+
+    let mut seen = HashSet::new();
+    let mut names = HashSet::new();
+    while let Some(dir) = queue.pop() {
+        let dir = normalize(&dir);
+        if !dir.starts_with(root) || excluded.iter().any(|e| dir.starts_with(e)) {
+            continue;
+        }
+        if !seen.insert(dir.clone()) {
+            continue;
+        }
+        let Some(manifest) = read(&dir) else { continue };
+        if let Some(name) = manifest
+            .get("package")
+            .and_then(|p| p.get("name"))
+            .and_then(|n| n.as_str())
+        {
+            names.insert(name.to_string());
+        }
+        let mut tables = vec![&manifest];
+        if let Some(targets) = manifest.get("target").and_then(|t| t.as_table()) {
+            tables.extend(targets.values());
+        }
+        for table in tables {
+            for kind in ["dependencies", "dev-dependencies", "build-dependencies"] {
+                let Some(deps) = table.get(kind).and_then(|d| d.as_table()) else {
+                    continue;
+                };
+                for (key, dep) in deps {
+                    let inherited = dep.get("workspace").and_then(|w| w.as_bool()) == Some(true);
+                    let (base, dep) = if inherited {
+                        (root, shared_deps.and_then(|d| d.get(key)))
+                    } else {
+                        (dir.as_path(), Some(dep))
+                    };
+                    if let Some(path) = dep.and_then(|d| d.get("path")).and_then(|p| p.as_str()) {
+                        queue.push(base.join(path));
+                    }
+                }
+            }
+        }
+    }
+    (!names.is_empty()).then_some(names)
+}
+
+/// `path` with `.` and `..` resolved lexically.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// `text` with every range replaced by `new`.
@@ -91,7 +207,12 @@ fn toml_string_assignment<'a>(line: &'a str, key: &str) -> Option<(&'a str, Rang
     Some((&rest[..end], from..from + end))
 }
 
-fn locate_cargo_lock(text: &str, version: &str) -> Vec<Range<usize>> {
+/// `members`, when known, limits the rewrite to those package names.
+fn locate_cargo_lock(
+    text: &str,
+    version: &str,
+    members: Option<&HashSet<String>>,
+) -> Vec<Range<usize>> {
     struct Package {
         name: String,
         version: Option<(String, Range<usize>)>,
@@ -128,7 +249,7 @@ fn locate_cargo_lock(text: &str, version: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut local = HashSet::new();
     for pkg in &packages {
-        if pkg.has_source {
+        if pkg.has_source || members.is_some_and(|m| !m.contains(&pkg.name)) {
             continue;
         }
         if let Some((value, range)) = &pkg.version {
@@ -514,7 +635,7 @@ pub fn plan(
                 continue;
             }
         };
-        match locate(&file_name(&path), &text, old) {
+        match locate_file(&path, &text, old) {
             Ok(ranges) if ranges.is_empty() => {
                 problems.push(format!("{shown}: no occurrence of version {old}"))
             }
@@ -556,7 +677,7 @@ pub fn drift(
                 continue;
             }
         };
-        match locate(&file_name(&path), &text, version) {
+        match locate_file(&path, &text, version) {
             Ok(ranges) if ranges.is_empty() => {
                 drifted.push(format!("{shown}: does not carry version {version}"))
             }
