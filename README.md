@@ -2,7 +2,7 @@
 
 Cram packs a Nix flake output or a devenv environment into one Linux executable that runs on machines without Nix.
 
-[![Cram: a whole environment in one file](https://cram-demo.slopkit.dev/og-image.png)](https://cram-demo.slopkit.dev/)
+[![Cram: a whole environment in one file](https://cram.slopkit.dev/og-image.png)](https://cram.slopkit.dev/)
 
 ![cram build packs nixpkgs#hello into one file, which then runs](assets/demo.gif)
 
@@ -37,7 +37,7 @@ Hello, world!
 
 ## Documentation
 
-- [Pack your first app](https://cram-demo.slopkit.dev/start/): the walkthrough, including running on hosts without `bwrap` or `proot`.
+- [Pack your first app](https://cram.slopkit.dev/start/): the walkthrough, including running on hosts without `bwrap` or `proot`.
 - [docs/guide.md](docs/guide.md): `cram.toml`, releases and signed updates, CI, the private store, garbage collection, the artifact format and development.
 
 ## Status
