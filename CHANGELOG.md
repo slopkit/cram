@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Cram releases itself: `cram.toml` packs `.#cram` as the app `cram`
+  (relocatable), and the `cram:release` job publishes it on a bare `X.Y.Z` tag
+  with its update channel at `https://cram.slopkit.dev/.well-known/cram/`.
+  `curl -fsSL https://cram.slopkit.dev/install.sh | sh` installs it, and
+  `cram update` updates it.
+
 - `website_root` in `[project]` (`CRAM_WEBSITE_ROOT`, release component input
   `website_root`): the directory of the website project served as the web
   root. The gitlab target commits pointers below

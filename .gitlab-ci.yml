@@ -35,6 +35,21 @@ include:
       node_image: "node:26"
       agency_ref: "main"
       agency_project: "slopkit/agency"
+  # cram releases itself with its own release component (cram.toml, app `cram`),
+  # included from this checkout so a release never waits on a published
+  # component. `cram_ref` is expanded by the job's shell: the tag on a release,
+  # `main` for `cram:bump`, so a release is packed by the cram it releases.
+  # Tags stay bare `X.Y.Z`, the same tag that publishes the catalog component.
+  - local: /templates/release/template.yml
+    inputs:
+      app: cram
+      config: cram.toml
+      cram_ref: "$CI_COMMIT_REF_NAME"
+      website_project: slopkit/cram-website
+      website_root: public
+      website_token: CRAM_WEBSITE_TOKEN
+      push_token: CRAM_PUSH_TOKEN
+      tag_format: "{version}"
 
 default:
   tags:

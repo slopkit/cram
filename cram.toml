@@ -1,0 +1,29 @@
+# cram releases itself. On a bare `X.Y.Z` tag the `cram:release` job (the
+# release component in templates/release, included locally in .gitlab-ci.yml)
+# packs the flake output `.#cram` into one self-extracting binary and uploads
+# it as packages/generic/cram/<version>/cram-linux-amd64. It then commits the
+# update pointers to public/.well-known/cram/ in slopkit/cram-website, which
+# serves them at https://cram.slopkit.dev/.well-known/cram.
+#
+# `version` is the source of truth: a release is `cram bump` (the manual
+# `cram:bump` job), which rewrites it and every `version_files` entry together
+# and tags the commit.
+
+[[app]]
+name     = "cram"
+version  = "0.1.0"
+domain   = "cram.slopkit.dev"
+channels = ["stable"]
+# `.#cram`, not the `.#default` suite: the suite's bin/ holds symlinks into
+# /nix/store, which do not resolve on a host without Nix. In `.#cram`,
+# `cram-runtime` is a real file next to `cram`, where `cram build` looks for it.
+flake    = ".#cram"
+bin      = "bin/cram"
+# A static musl binary: run it from the unpacked store with no bwrap or proot,
+# so the builds and nix processes it starts are not sandboxed or traced.
+relocatable = true
+version_files = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "flake.nix",
+]
