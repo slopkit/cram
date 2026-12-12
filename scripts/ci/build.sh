@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # CI `build` job: build the suite once, export binaries, publish, push to Attic.
+# Uploads retry: GitLab's package API drops requests while the host is busy.
 set -euo pipefail
 
 nixb() { nix --extra-experimental-features 'nix-command flakes' "$@"; }
@@ -22,7 +23,7 @@ upload() {
   ver=$1
   for f in cram cram-runtime bwrap proot SHA256SUMS cram-linux-x86_64.tar.gz; do
     echo "publishing cram/${ver}/${f}"
-    curl --fail --silent --show-error --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+    curl --fail --silent --show-error --retry 5 --retry-all-errors --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
       --upload-file "dist/$f" "${base}/${ver}/${f}"
   done
 }
@@ -37,10 +38,4 @@ if [ -z "${CI_COMMIT_TAG:-}" ]; then
   upload latest
 fi
 
-token="$(printenv ATTIC_TOKEN || true)"
-test -n "$token" || { echo "missing ATTIC_TOKEN" >&2; exit 2; }
-
-export XDG_CONFIG_HOME="$CI_PROJECT_DIR/.attic"
-mkdir -p "$XDG_CONFIG_HOME"
-nixb run nixpkgs#attic-client -- login slopkit https://cache.slopkit.dev "$token"
-nixb run nixpkgs#attic-client -- push slopkit "$suite"
+bash templates/release/scripts/attic-push.sh "$suite"
