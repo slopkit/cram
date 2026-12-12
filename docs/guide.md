@@ -284,7 +284,7 @@ Optional jobs, off by default:
 - `cram:gitlab-release` creates the GitLab Release for the tag after
   `cram:release` (and `cram:npm-publish`, when there is one), with a link to
   the uploaded binary. `cram:release` hands it `CRAM_RELEASE_VERSION`,
-  `CRAM_RELEASE_ARTIFACT` and `CRAM_RELEASE_URL` as a dotenv report, which the
+  `CRAM_RELEASE_ARTIFACT` and `CRAM_RELEASE_PACKAGE_URL` as a dotenv report, which the
   description may use. Escape backticks: the runner passes it through a shell.
 - `cram:npm-publish` publishes the package in `npm_package` to the project's
   npm registry, installing it first when it has a `package-lock.json`. A

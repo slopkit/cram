@@ -4,10 +4,10 @@
 #
 # Exit 42 means published, but no channel pointer was written.
 # Writes cram-release.env (a dotenv report) with CRAM_RELEASE_VERSION,
-# CRAM_RELEASE_ARTIFACT and CRAM_RELEASE_URL for later jobs.
+# CRAM_RELEASE_ARTIFACT and CRAM_RELEASE_PACKAGE_URL for later jobs.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-: "${CRAM_APP:?}" "${CRAM_CONFIG:?}" "${CRAM_CHANNEL:?}" "${CI_COMMIT_TAG:?cram:release runs on tags}"
+: "${CRAM_APP:?}" "${CRAM_CONFIG:?}" "${CRAM_CI_CHANNEL:?}" "${CI_COMMIT_TAG:?cram:release runs on tags}"
 
 # `<app>-vX.Y.Z`, `vX.Y.Z` or a bare `X.Y.Z` all carry the version.
 version="${CI_COMMIT_TAG##*-v}"
@@ -16,7 +16,7 @@ artifact="${CRAM_APP}-linux-amd64"
 {
   echo "CRAM_RELEASE_VERSION=$version"
   echo "CRAM_RELEASE_ARTIFACT=$artifact"
-  echo "CRAM_RELEASE_URL=${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/${CRAM_APP}/${version}/${artifact}"
+  echo "CRAM_RELEASE_PACKAGE_URL=${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/${CRAM_APP}/${version}/${artifact}"
 } > "${CI_PROJECT_DIR:-.}/cram-release.env"
 
 # shellcheck source=fetch-tool.sh
@@ -41,7 +41,7 @@ fi
 
 nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#devenv -c \
   "$CRAM" release --config "$CRAM_CONFIG" --app "$CRAM_APP" \
-  --version "$version" --channel "$CRAM_CHANNEL" \
+  --version "$version" --channel "$CRAM_CI_CHANNEL" \
   --runtime "$RUNTIME" \
   --bwrap "$CRAM_BWRAP" \
   --proot "$CRAM_PROOT" \

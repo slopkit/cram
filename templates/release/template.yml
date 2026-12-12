@@ -81,7 +81,7 @@ spec:
     CRAM_APP: $[[ inputs.app ]]
     CRAM_CONFIG: $[[ inputs.config ]]
     CRAM_REF: $[[ inputs.cram_ref ]]
-    CRAM_CHANNEL: $[[ inputs.channel ]]
+    CRAM_CI_CHANNEL: $[[ inputs.channel ]]
     CRAM_SIGN_KEY_VAR: $[[ inputs.sign_key ]]
     CRAM_WEBSITE_PROJECT: $[[ inputs.website_project ]]
     CRAM_WEBSITE_TOKEN_VAR: $[[ inputs.website_token ]]
@@ -206,5 +206,5 @@ cram:gitlab-release:
     assets:
       links:
         - name: $CRAM_RELEASE_ARTIFACT
-          url: $CRAM_RELEASE_URL
+          url: $CRAM_RELEASE_PACKAGE_URL
           link_type: package
