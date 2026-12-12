@@ -135,8 +135,12 @@ build:
 
 # Publishing a release on a semver tag publishes the CI/CD Catalog component
 # (templates/release) at that version.
+# The shell runner has no release-cli or glab, so this job runs in the glab
+# image on the Kubernetes runner, like push's create-release.
 release:
   stage: release
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  tags: [kubernetes, k8s]
   rules:
     - if: $CI_COMMIT_TAG =~ /^\d+\.\d+\.\d+$/
   script:
