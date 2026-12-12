@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
 ### Added
 
 - Cram releases itself: `cram.toml` packs `.#cram` as the app `cram`
@@ -116,4 +118,5 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Updated the bundled SQLite to 3.54.1, closing the memory disclosure described in RUSTSEC-2026-0459.
 
-[Unreleased]: https://gitlab.techtailors.net/slopkit/cram/-/commits/main
+[Unreleased]: https://gitlab.techtailors.net/slopkit/cram/-/compare/0.1.0...main
+[0.1.0]: https://gitlab.techtailors.net/slopkit/cram/-/tags/0.1.0
