@@ -269,6 +269,35 @@ include:
 substituted (it must contain `{version}`). `cram:release` accepts any of
 `<app>-vX.Y.Z`, `vX.Y.Z` and `X.Y.Z`, whatever the format.
 
+Optional jobs, off by default:
+
+```yaml
+    inputs:
+      app: hunt
+      gitlab_release: true             # cram:gitlab-release links the binary
+      release_description: |          # \` keeps a backtick literal
+        The \`hunt\` CLI, version $CI_COMMIT_TAG.
+      npm_package: packages/hunt       # cram:npm-publish, the SDK next to the app
+      git_job_token: true              # fetch private projects with the job token
+```
+
+- `cram:gitlab-release` creates the GitLab Release for the tag after
+  `cram:release` (and `cram:npm-publish`, when there is one), with a link to
+  the uploaded binary. `cram:release` hands it `CRAM_RELEASE_VERSION`,
+  `CRAM_RELEASE_ARTIFACT` and `CRAM_RELEASE_PACKAGE_URL` as a dotenv report, which the
+  description may use. Escape backticks: the runner passes it through a shell.
+- `cram:npm-publish` publishes the package in `npm_package` to the project's
+  npm registry, installing it first when it has a `package-lock.json`. A
+  version that is already published is skipped, so a re-run tag passes.
+- `git_job_token` lets the build fetch flake inputs from private projects on
+  the same GitLab.
+
+Every job clones slopkit/cram at `cram_ref` and runs the scripts in
+`templates/release/scripts/` from that checkout, so the scripts and the CLI
+they drive come from one commit. A project job that needs the CLI itself runs
+`- !reference [.cram:fetch-tool, script]`, which exports `CRAM`, `RUNTIME`,
+`CRAM_BWRAP` and `CRAM_PROOT`.
+
 ### Local development loop
 
 `cram dev` is `cram release --target local-dir` on every change, plus a local
