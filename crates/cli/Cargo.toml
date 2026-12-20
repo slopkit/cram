@@ -22,7 +22,7 @@ hex.workspace = true
 cram-core = { path = "../core" }
 cram-adapter-devenv = { path = "../adapter-devenv" }
 # Anonymous command telemetry; see "Telemetry" in the README.
-slopkit-analytics = { git = "https://gitlab.techtailors.net/slopkit/analytics.git", rev = "0fdc15dcfabe3183bbacf79993bd9753adf7a60b", features = ["cli"] }
+slopkit-analytics = { git = "https://gitlab.techtailors.net/slopkit/analytics.git", rev = "bc9201af5b1c893bb1513f9d08cc066f339bb0fb", features = ["cli"] }
 
 [dev-dependencies]
 zip = { version = "9", default-features = false }
