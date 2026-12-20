@@ -66,6 +66,8 @@ default:
 
 variables:
   CARGO_TERM_COLOR: always
+  # Tests and the CI's own cram runs never send usage telemetry.
+  DO_NOT_TRACK: "1"
   NIX_CONFIG: |
     experimental-features = nix-command flakes
     substituters = https://cache.nixos.org https://cache.slopkit.dev/slopkit

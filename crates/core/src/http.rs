@@ -35,7 +35,7 @@ impl NetHttpClient {
     /// any connection is made.
     pub fn with_https_required(require_https: bool) -> Result<Self> {
         Ok(Self {
-            config: Arc::new(build_config()),
+            config: Arc::new(build_config()?),
             require_https,
         })
     }
@@ -61,12 +61,19 @@ pub(crate) fn is_http(url: &str) -> bool {
         || is_https(url)
 }
 
-fn build_config() -> rustls::ClientConfig {
+/// The provider is named rather than taken from rustls' crate features: in a
+/// workspace build the CLI's telemetry client also enables `aws-lc-rs`, and
+/// with two providers enabled rustls cannot pick a process default.
+fn build_config() -> Result<rustls::ClientConfig> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth()
+    Ok(rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .context("rustls protocol versions")?
+    .with_root_certificates(roots)
+    .with_no_client_auth())
 }
 
 impl NetHttpClient {

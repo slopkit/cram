@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Anonymous usage telemetry in the `cram` CLI: one `cli.command.completed`
+  event per command (command name, exit code, duration, version, OS,
+  architecture, CI) to `https://analytics.slopkit.dev`, with a first-run
+  notice. `cram analytics [on|off]` shows or changes it; `DO_NOT_TRACK=1` and
+  `SLOPKIT_ANALYTICS=off` also turn it off. Packed apps and `cram-runtime`
+  send nothing.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
