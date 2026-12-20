@@ -145,6 +145,9 @@ struct DevArgs {
 }
 
 fn main() {
+    // reqwest is built without a rustls provider; install ring before any
+    // client (telemetry, updater) is created.
+    slopkit_analytics::ensure_crypto_provider();
     let args: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())

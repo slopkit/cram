@@ -18,6 +18,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn main() {
+    cram_core::http::install_crypto_provider();
     if let Err(err) = run() {
         eprintln!("cram: {err:#}");
         std::process::exit(1);
