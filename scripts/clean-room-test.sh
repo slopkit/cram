@@ -9,6 +9,8 @@ IMAGE=${IMAGE:-docker.io/library/alpine:3.20}
 RUNNER=${RUNNER:-docker}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
+# A test run never sends usage telemetry.
+export DO_NOT_TRACK=1
 
 cargo zigbuild --release --locked \
   --target x86_64-unknown-linux-musl \

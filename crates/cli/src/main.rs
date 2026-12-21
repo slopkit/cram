@@ -12,7 +12,28 @@ mod versioning;
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
 use cram_core::artifact;
+use slopkit_analytics::cli::{command_path, CliTelemetry};
 use std::path::{Path, PathBuf};
+
+/// Public write key of the hosted collector (analytics.slopkit.dev).
+const ANALYTICS_WRITE_KEY: &str = "sk_6740c26539eaf391f80516df050c67942dfa337077a076b1";
+
+/// Every subcommand path telemetry may report. Only these words are sent,
+/// never arguments, paths or values.
+const KNOWN_PATHS: &[&str] = &[
+    "build",
+    "inspect",
+    "verify",
+    "keygen",
+    "release",
+    "promote",
+    "dev",
+    "serve",
+    "bump",
+    "version",
+    "version check",
+    "analytics",
+];
 
 #[derive(Parser)]
 #[command(name = "cram", version, about = "Build single-file Nix app artifacts")]
@@ -70,6 +91,11 @@ enum Command {
         #[command(subcommand)]
         command: VersionCommand,
     },
+    /// Show or change anonymous usage telemetry (see the README).
+    Analytics {
+        #[arg(value_parser = ["on", "off"])]
+        action: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -119,14 +145,34 @@ struct DevArgs {
 }
 
 fn main() {
-    if let Err(err) = run() {
-        eprintln!("cram: {err:#}");
-        std::process::exit(1);
+    // reqwest is built without a rustls provider; install ring before any
+    // client (telemetry, updater) is created.
+    slopkit_analytics::ensure_crypto_provider();
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let telemetry = CliTelemetry::new("cram", env!("CARGO_PKG_VERSION"), ANALYTICS_WRITE_KEY);
+    let command = command_path(&args, KNOWN_PATHS);
+    let code = telemetry.run(&args, &command, || match run(&telemetry) {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("cram: {err:#}");
+            1
+        }
+    });
+    std::process::exit(code);
+}
+
+fn run(telemetry: &CliTelemetry) -> Result<i32> {
+    match Cli::parse().command {
+        Command::Analytics { action } => Ok(telemetry.command(action.as_deref())),
+        command => dispatch(command).map(|()| 0),
     }
 }
 
-fn run() -> Result<()> {
-    match Cli::parse().command {
+fn dispatch(command: Command) -> Result<()> {
+    match command {
         Command::Build(args) => build::build(*args),
         Command::Inspect { artifact: path } => {
             let manifest = artifact::read_manifest_from_path(&path)?;
@@ -169,6 +215,7 @@ fn run() -> Result<()> {
                     expect,
                 },
         } => versioning::check(&config, &app, expect.as_deref()),
+        Command::Analytics { .. } => unreachable!("handled in run"),
     }
 }
 
@@ -285,6 +332,44 @@ mod tests {
         assert!(from_file.contains("minisign public key"));
         assert!(from_file.contains(&key));
         assert_eq!(read_pubkey(&key).unwrap(), key);
+    }
+
+    #[test]
+    fn command_path_reports_only_the_subcommand() {
+        let args = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            command_path(
+                &args(&["version", "check", "--expect", "v1.2.3", "my-app"]),
+                KNOWN_PATHS
+            ),
+            "version check"
+        );
+        assert_eq!(
+            command_path(&args(&["build", "--out", "/secret/app"]), KNOWN_PATHS),
+            "build"
+        );
+        assert_eq!(command_path(&args(&["/secret/app"]), KNOWN_PATHS), "");
+    }
+
+    #[test]
+    fn known_paths_match_the_parser() {
+        use clap::CommandFactory;
+        let cli = Cli::command();
+        for path in KNOWN_PATHS {
+            let mut cmd = &cli;
+            for word in path.split(' ') {
+                cmd = cmd
+                    .find_subcommand(word)
+                    .unwrap_or_else(|| panic!("`{path}` is not a cram subcommand"));
+            }
+        }
+        for sub in cli.get_subcommands() {
+            assert!(
+                KNOWN_PATHS.contains(&sub.get_name()),
+                "`{}` is missing from KNOWN_PATHS",
+                sub.get_name()
+            );
+        }
     }
 
     #[test]

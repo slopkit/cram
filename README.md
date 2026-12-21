@@ -45,6 +45,15 @@ Hello, world!
 
 `hello` holds the launcher, a manifest, every store path the program needs, a CycloneDX SBOM and third-party notices. Copy it to another Linux machine and run it there. `cram inspect ./hello` prints the manifest. To pack a devenv project instead, pass `--devenv <dir>` in place of `--flake`.
 
+## Telemetry
+
+The `cram` CLI sends anonymous usage telemetry to [analytics.slopkit.dev](https://analytics.slopkit.dev), one event per command. The first command that sends it prints a notice.
+
+- Collected: an anonymous installation ID, the command name (such as `build` or `release`), exit code, duration, cram version, OS and architecture, and whether it ran in CI.
+- Never collected: arguments, paths, file contents, environment variables, tokens or secrets, user identity.
+
+Turn it off with `cram analytics off`, or set `DO_NOT_TRACK=1` or `SLOPKIT_ANALYTICS=off`. `cram analytics` prints the current setting. Apps packed with cram, and the `cram-runtime` launcher inside them, send nothing.
+
 ## Documentation
 
 - [Pack your first app](https://cram.slopkit.dev/start/): the walkthrough, including running on hosts without `bwrap` or `proot`.

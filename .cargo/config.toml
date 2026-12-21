@@ -1,0 +1,4 @@
+# `cargo test` and `cargo run` never send telemetry: the binaries the tests
+# spawn inherit this.
+[env]
+DO_NOT_TRACK = "1"
