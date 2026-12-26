@@ -33,19 +33,19 @@ git config user.name "cram bump"
 git add -u
 git commit -m "${CRAM_APP} ${version}"
 git tag "$tag"
-remote="https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+# The user name keeps the runner's own rules out: they rewrite this project's
+# plain URL to a job-token one, which cannot push. With proactiveAuth git asks
+# for the password before its first request instead of sending an empty one.
+remote="https://oauth2@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
 # git asks this helper for the credentials, and it reads the token from the
 # environment. A token in the URL would show in `ps` on a shell runner.
 export CRAM_GIT_TOKEN="$token"
 # shellcheck disable=SC2016 # git's shell expands it
 helper='!f() { test "$1" = get || exit 0; echo username=oauth2; echo "password=$CRAM_GIT_TOKEN"; }; f'
-# The empty helper drops the job-token one from git-auth.sh, and the url rule
-# keeps the runner's own rewrite to a job-token URL out: git takes the longest
-# match.
+# The empty helper drops the job-token one from git-auth.sh.
 push() {
-  git -c "credential.https://${CI_SERVER_HOST}.helper=" \
+  git -c http.proactiveAuth=basic -c "credential.https://${CI_SERVER_HOST}.helper=" \
     -c "credential.https://${CI_SERVER_HOST}.helper=${helper}" \
-    -c "url.${remote}.insteadOf=${remote}" \
     push "$remote" "$1"
 }
 push "HEAD:${CI_DEFAULT_BRANCH:-main}"
