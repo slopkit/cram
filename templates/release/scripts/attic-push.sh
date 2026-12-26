@@ -14,9 +14,14 @@ server="${ATTIC_SERVER:-https://cache.slopkit.dev}"
 cache="${ATTIC_CACHE:-slopkit}"
 
 # attic keeps its login under XDG_CONFIG_HOME; a job-local one never leaks the
-# token to the next job on the runner.
+# token to the next job on the runner. The config is written by hand: `attic
+# login` takes the token as an argument, and arguments show in `ps`.
 export XDG_CONFIG_HOME="${CI_PROJECT_DIR:-$PWD}/.attic"
-mkdir -p "$XDG_CONFIG_HOME"
+(
+  umask 077
+  mkdir -p "$XDG_CONFIG_HOME/attic"
+  printf 'default-server = "%s"\n[servers."%s"]\nendpoint = "%s"\ntoken = "%s"\n' \
+    "$cache" "$cache" "$server" "$token" > "$XDG_CONFIG_HOME/attic/config.toml"
+)
 attic() { nix --extra-experimental-features 'nix-command flakes' run nixpkgs#attic-client -- "$@"; }
-attic login "$cache" "$server" "$token"
 attic push "$cache" "$@"
