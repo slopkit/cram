@@ -22,6 +22,13 @@ All notable changes to this project are documented here. The format follows [Kee
   and timeout rules are unchanged; a stalled server still fails after 30 s.
   The static `cram-runtime` grows from 3.4 MB to 4.2 MB.
 
+### Security
+
+- `cram release` and the release component's `cram:bump` no longer put the
+  website and push tokens in git URLs, and the component no longer passes the
+  Attic token to `attic login`: arguments show in the process list. git reads
+  the tokens from the environment through a credential helper.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

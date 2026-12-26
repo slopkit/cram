@@ -328,13 +328,15 @@ impl Gitlab {
         let url = self.package_url(app, version);
 
         let work = tempfile::tempdir().context("creating a scratch directory")?;
-        let clone_url = website.clone_url.clone().unwrap_or_else(|| {
-            format!(
-                "https://oauth2:{}@{}/{}.git",
-                website.token, self.server_host, website.project
-            )
-        });
-        let secrets = [website.token.as_str()];
+        let (clone_url, auth) = match &website.clone_url {
+            Some(url) => (url.clone(), Vec::new()),
+            None => {
+                let url = format!("https://{}/{}.git", self.server_host, website.project);
+                let auth = git_auth(&self.server_host, &url, &website.token);
+                (url, auth)
+            }
+        };
+        let git = |dir: &Path, args: &[&str]| git(dir, args, &auth, &[website.token.as_str()]);
         let repo = work.path().join("website");
         git(
             work.path(),
@@ -348,7 +350,6 @@ impl Gitlab {
                 &clone_url,
                 "website",
             ],
-            &secrets,
         )?;
 
         for (kind, name) in pointer_files(version, channel) {
@@ -362,7 +363,7 @@ impl Gitlab {
             }
             std::fs::write(&path, &url).with_context(|| format!("writing {}", path.display()))?;
         }
-        git(&repo, &["add", "-A"], &secrets)?;
+        git(&repo, &["add", "-A"])?;
         if git_quiet_ok(&repo, &["diff", "--cached", "--quiet"]) {
             eprintln!("cram: pointers already name {app} {version}; nothing to commit");
             return Ok(Outcome::ChannelMoved);
@@ -380,20 +381,18 @@ impl Gitlab {
                 "-m",
                 &message,
             ],
-            &secrets,
         )?;
         let refspec = format!("HEAD:{}", website.branch);
         let mut attempt = 0;
         loop {
             attempt += 1;
-            match git(&repo, &["push", "--quiet", "origin", &refspec], &secrets) {
+            match git(&repo, &["push", "--quiet", "origin", &refspec]) {
                 Ok(()) => break,
                 // Another release may have pushed meanwhile: rebase and retry.
                 Err(_) if attempt < 3 => {
                     git(
                         &repo,
                         &["pull", "--quiet", "--rebase", "origin", &website.branch],
-                        &secrets,
                     )?;
                 }
                 Err(err) => return Err(err),
@@ -439,10 +438,44 @@ fn redact(text: &str, secrets: &[&str]) -> String {
     out
 }
 
-fn git(dir: &Path, args: &[&str], secrets: &[&str]) -> Result<()> {
+/// Environment that lets git reach `url` on `host` with `token`. git asks a
+/// credential helper, and the helper reads the token from the environment: in
+/// a URL it would show in the process list and stay in the clone's config.
+///
+/// The empty helper drops the ones configured for the host (a CI job token),
+/// and mapping the URL to itself keeps rewrite rules out, because git takes the
+/// longest match.
+fn git_auth(host: &str, url: &str, token: &str) -> Vec<(String, String)> {
+    const HELPER: &str = r#"!f() { test "$1" = get || exit 0; echo username=oauth2; echo "password=$CRAM_GIT_TOKEN"; }; f"#;
+    let first = std::env::var("GIT_CONFIG_COUNT")
+        .ok()
+        .and_then(|count| count.parse::<usize>().ok())
+        .unwrap_or(0);
+    let helper = format!("credential.https://{host}.helper");
+    let config = [
+        (helper.clone(), String::new()),
+        (helper, HELPER.to_string()),
+        (format!("url.{url}.insteadOf"), url.to_string()),
+    ];
+    let mut env = vec![
+        ("CRAM_GIT_TOKEN".to_string(), token.to_string()),
+        (
+            "GIT_CONFIG_COUNT".to_string(),
+            (first + config.len()).to_string(),
+        ),
+    ];
+    for (i, (key, value)) in config.into_iter().enumerate() {
+        env.push((format!("GIT_CONFIG_KEY_{}", first + i), key));
+        env.push((format!("GIT_CONFIG_VALUE_{}", first + i), value));
+    }
+    env
+}
+
+fn git(dir: &Path, args: &[&str], auth: &[(String, String)], secrets: &[&str]) -> Result<()> {
     let out = Command::new("git")
         .args(args)
         .current_dir(dir)
+        .envs(auth.iter().map(|(key, value)| (key, value)))
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .context("running git")?;
@@ -789,6 +822,50 @@ pub(crate) fn promote_cmd(args: PromoteArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_finds_the_token_without_it_being_in_the_url() {
+        use std::io::Write;
+        let url = "https://gl.example/site/web.git";
+        let auth = git_auth("gl.example", url, "websecret");
+        assert!(auth
+            .iter()
+            .all(|(key, value)| key == "CRAM_GIT_TOKEN" || !value.contains("websecret")));
+
+        let git = |args: &[&str]| {
+            let mut cmd = Command::new("git");
+            cmd.args([
+                "-c",
+                "credential.https://gl.example.helper=!echo password=job; :",
+            ])
+            .args([
+                "-c",
+                "url.https://ci:job@gl.example/.insteadOf=https://gl.example/",
+            ])
+            .args(args)
+            .envs(auth.iter().map(|(key, value)| (key, value)))
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+            cmd.spawn().unwrap()
+        };
+        // Its own rewrite rules and helpers for the host lose.
+        let out = git(&["ls-remote", "--get-url", url])
+            .wait_with_output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), url);
+
+        let mut fill = git(&["credential", "fill"]);
+        fill.stdin
+            .take()
+            .unwrap()
+            .write_all(b"protocol=https\nhost=gl.example\n\n")
+            .unwrap();
+        let out = fill.wait_with_output().unwrap();
+        let answer = String::from_utf8_lossy(&out.stdout);
+        assert!(answer.contains("username=oauth2\n"), "{answer}");
+        assert!(answer.contains("password=websecret\n"), "{answer}");
+    }
 
     #[test]
     fn every_name_the_target_flag_accepts_parses_from_the_environment_path() {
