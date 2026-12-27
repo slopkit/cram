@@ -1,5 +1,7 @@
 # Cram
 
+[![AI:X, written by AI](https://img.shields.io/badge/AI-EXECUTE-grey?style=flat&logoSize=auto&labelColor=13171f)](https://wito.dev/blog/my-ai-philosophy)
+
 Cram packs a Nix flake output or a devenv environment into one Linux executable that runs on machines without Nix.
 
 [![Cram: a whole environment in one file](https://cram.slopkit.dev/og-image.png)](https://cram.slopkit.dev/)
