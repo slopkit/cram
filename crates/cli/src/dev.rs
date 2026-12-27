@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! $CRAM_DEV_HOME/
-//!   keys/dev.{sec,pub}        development signing keypair
+//!   keys/dev_ed25519           development signing key
 //!   bin/<app>                 exec shim: latest build, dev channel, local update URL
 //!   apps/<app>/
 //!     target/                 local-dir release target (served over HTTP)
@@ -145,7 +145,7 @@ pub fn run(opts: Options) -> Result<()> {
     let home = dev_home(opts.home.as_deref(), &config_dir)?;
     std::fs::create_dir_all(home.join("bin"))?;
     let home = home.canonicalize()?;
-    let (secret, _public) = cram_core::sign::ensure_dev_keypair(&home.join("keys"))?;
+    let secret = crate::signing::ensure_dev_key(&home.join("keys"))?;
     let root = git_root(&config_dir)?;
 
     let mut apps = Vec::new();

@@ -4,7 +4,7 @@
 //! An HTTP(S) base resolves the configured `Ref` (channel or version) and
 //! follows a one-hop URL pointer when the response is not itself an artifact.
 //! Integrity (fingerprint and NAR hashes) is always enforced. Signature
-//! verification (minisign) is required whenever the app pins a public key;
+//! verification is required whenever the app pins public keys;
 //! `--skip-signature` opts out of that authenticity check only.
 //!
 //! `CRAM_UPDATE_URL` overrides the manifest's update base (see
@@ -42,7 +42,7 @@ pub fn run(self_path: &Path, manifest: &Manifest, opts: &UpdateOptions) -> Resul
     };
 
     let base = settings::update_base_override().unwrap_or_else(|| spec.base.clone());
-    let bytes = fetch_update(&base, &reference)?;
+    let (bytes, signature) = fetch_update(&base, &reference)?;
 
     let mut cursor = Cursor::new(&bytes);
     let new_manifest =
@@ -57,14 +57,16 @@ pub fn run(self_path: &Path, manifest: &Manifest, opts: &UpdateOptions) -> Resul
 
     // Integrity: the fingerprint must cover the payload that actually shipped,
     // and every embedded NAR must match its declared hash.
-    let recomputed = crate::verify::integrity(&new_manifest, &mut Cursor::new(&bytes))?;
+    crate::verify::integrity(&new_manifest, &mut Cursor::new(&bytes))?;
 
     // Authenticity: if the app pins a trusted key, a valid signature is required
     // unless the caller explicitly opted out.
-    if !opts.skip_signature {
-        if let Some(public_key) = &spec.public_key {
-            verify_update_signature(public_key, &recomputed, &new_manifest)?;
-        }
+    if !opts.skip_signature && !spec.trusted_keys.is_empty() {
+        let signature = signature
+            .fetch()
+            .context("this app needs a signature on its updates")?;
+        crate::sign::verify(&spec.trusted_keys, &bytes, &signature)
+            .context("this update is not signed by the makers of the app")?;
     }
 
     // Same fingerprint means same name, version and payload: nothing to do.
@@ -88,37 +90,44 @@ pub fn run(self_path: &Path, manifest: &Manifest, opts: &UpdateOptions) -> Resul
     Ok(())
 }
 
-fn verify_update_signature(public_key: &str, fingerprint: &str, artifact: &Manifest) -> Result<()> {
-    if artifact.signatures.is_empty() {
-        bail!("update is unsigned but this app requires a signed artifact");
-    }
-    let mut last_error = None;
-    for signature in &artifact.signatures {
-        match crate::sign::verify_fingerprint(&[public_key.to_string()], fingerprint, signature) {
-            Ok(()) => return Ok(()),
-            Err(err) => last_error = Some(err.to_string()),
+/// Where the signature of a fetched artifact is: next to the artifact.
+struct SignatureSource {
+    url: String,
+    client: Option<NetHttpClient>,
+}
+
+impl SignatureSource {
+    fn next_to(artifact: &str, client: Option<NetHttpClient>) -> Self {
+        Self {
+            url: format!("{artifact}{}", crate::sign::SUFFIX),
+            client,
         }
     }
-    bail!(
-        "update signature did not verify against the pinned public key: {}",
-        last_error.unwrap_or_default()
-    )
+
+    fn fetch(&self) -> Result<String> {
+        let bytes = match &self.client {
+            Some(client) => client.get(&self.url)?,
+            None => fetch(&self.url)?,
+        };
+        String::from_utf8(bytes).context("the signature is not text")
+    }
 }
 
 /// Fetch the artifact for `reference`, resolving a one-hop URL pointer when the
 /// base is served over HTTP(S).
-fn fetch_update(base: &str, reference: &settings::Ref) -> Result<Vec<u8>> {
+fn fetch_update(base: &str, reference: &settings::Ref) -> Result<(Vec<u8>, SignatureSource)> {
     if !is_http(base) {
-        return fetch(base);
+        return Ok((fetch(base)?, SignatureSource::next_to(base, None)));
     }
 
     // An `https` base sets the scheme floor: neither the pointer nor any
     // followed redirect may drop to plain `http`.
     let require_https = is_https(base);
     let client = NetHttpClient::with_https_required(require_https)?;
-    let bytes = client.get(&reference.url(base))?;
+    let url = reference.url(base);
+    let bytes = client.get(&url)?;
     if artifact::looks_like_artifact(&bytes) {
-        return Ok(bytes);
+        return Ok((bytes, SignatureSource::next_to(&url, Some(client))));
     }
 
     // A non-artifact body is a pointer to the real artifact URL.
@@ -132,7 +141,10 @@ fn fetch_update(base: &str, reference: &settings::Ref) -> Result<Vec<u8>> {
         );
     }
     check_pointer(pointer, require_https)?;
-    client.get(pointer)
+    Ok((
+        client.get(pointer)?,
+        SignatureSource::next_to(pointer, Some(client)),
+    ))
 }
 
 /// Validate a pointer target: it must be HTTP(S), and must not downgrade below
@@ -223,10 +235,8 @@ mod tests {
             licenses: Vec::new(),
             update: Some(UpdateSpec {
                 base: url.into(),
-                public_key: None,
+                trusted_keys: Vec::new(),
             }),
-            signatures: Vec::new(),
-            signers: Vec::new(),
         }
     }
 
@@ -317,81 +327,70 @@ mod tests {
         let self_path = dir.path().join("demo");
         std::fs::write(&self_path, b"old").unwrap();
         let mut manifest = manifest_with_update("file:///nonexistent");
-        manifest.update.as_mut().unwrap().public_key = Some("RWxxx".into());
+        manifest.update.as_mut().unwrap().trusted_keys = vec![test_key(1).1];
         assert!(run(&self_path, &manifest, &stable()).is_err());
     }
 
-    fn write_key(dir: &Path) -> (std::path::PathBuf, String) {
-        let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
-        let sk_path = dir.join("key.sec");
-        std::fs::write(&sk_path, kp.sk.to_box(Some("test")).unwrap().into_string()).unwrap();
-        (sk_path, kp.pk.to_base64())
-    }
+    use crate::sign::tests::{test_key, test_sign};
 
-    /// Build a signed artifact plus the key that signed it.
-    fn signed_artifact(dir: &Path, sign_override: Option<&str>) -> (Vec<u8>, String) {
-        let (sk_path, pk) = write_key(dir);
-        let mut manifest = manifest_with_update("");
-        manifest.fingerprint =
-            crate::manifest::fingerprint(&manifest.name, &manifest.version, &manifest.payload);
-        let to_sign = sign_override.unwrap_or(&manifest.fingerprint).to_string();
-        let signature = crate::sign::sign_fingerprint(&sk_path, &to_sign).unwrap();
-        manifest.signatures.push(signature);
-        manifest.signers.push(pk.clone());
-        (artifact_bytes(&manifest), pk)
-    }
-
-    #[test]
-    fn accepts_valid_signed_update() {
+    /// Offer `bytes` with `signature` as the update of an app that trusts `keys`.
+    fn offer(bytes: &[u8], signature: Option<&str>, keys: &[&str]) -> Result<()> {
         let dir = tempfile::tempdir().unwrap();
         let self_path = dir.path().join("demo");
         std::fs::write(&self_path, b"old binary").unwrap();
-
-        let (bytes, pk) = signed_artifact(dir.path(), None);
         let src = dir.path().join("demo-new");
-        std::fs::write(&src, &bytes).unwrap();
-
+        std::fs::write(&src, bytes).unwrap();
+        if let Some(signature) = signature {
+            std::fs::write(dir.path().join("demo-new.sig"), signature).unwrap();
+        }
         let mut installed = installed_with_update(&format!("file://{}", src.display()));
-        installed.update.as_mut().unwrap().public_key = Some(pk);
-        run(&self_path, &installed, &stable()).unwrap();
-        assert_eq!(std::fs::read(&self_path).unwrap(), bytes);
+        installed.update.as_mut().unwrap().trusted_keys =
+            keys.iter().map(|key| key.to_string()).collect();
+        let result = run(&self_path, &installed, &stable());
+        let now = std::fs::read(&self_path).unwrap();
+        assert_eq!(now, if result.is_ok() { bytes } else { b"old binary" });
+        result
     }
 
     #[test]
-    fn rejects_bad_signature() {
-        let dir = tempfile::tempdir().unwrap();
-        let self_path = dir.path().join("demo");
-        std::fs::write(&self_path, b"old binary").unwrap();
+    fn installs_only_what_a_trusted_key_signed() {
+        let (key, public) = test_key(1);
+        let (_, next) = test_key(2);
+        let bytes = artifact_bytes(&manifest_with_update(""));
+        let signature = test_sign(&key, crate::sign::NAMESPACE, &bytes);
+        offer(&bytes, Some(&signature), &[&public]).unwrap();
+        offer(&bytes, Some(&signature), &[&next, &public]).unwrap();
 
-        let (bytes, pk) = signed_artifact(dir.path(), Some("sha256:something-else"));
-        let src = dir.path().join("demo-new");
-        std::fs::write(&src, &bytes).unwrap();
-
-        let mut installed = installed_with_update(&format!("file://{}", src.display()));
-        installed.update.as_mut().unwrap().public_key = Some(pk);
-        assert!(run(&self_path, &installed, &stable()).is_err());
+        let err = |result: Result<()>| format!("{:#}", result.unwrap_err());
+        let foreign = err(offer(&bytes, Some(&signature), &[&next]));
+        assert!(foreign.contains("not trusted"), "{foreign}");
+        let missing = err(offer(&bytes, None, &[&public]));
+        assert!(missing.contains("needs a signature"), "{missing}");
     }
 
     #[test]
-    fn rejects_fingerprint_mismatch() {
-        let dir = tempfile::tempdir().unwrap();
-        let self_path = dir.path().join("demo");
-        std::fs::write(&self_path, b"old binary").unwrap();
+    fn the_signature_covers_the_launcher() {
+        let (key, public) = test_key(1);
+        let bytes = artifact_bytes(&manifest_with_update(""));
+        let signature = test_sign(&key, crate::sign::NAMESPACE, &bytes);
+        let launcher = b"#!fake-launcher";
+        assert!(bytes.starts_with(launcher));
+        let evil = [b"#!evil-launcher", &bytes[launcher.len()..]].concat();
+        let err = format!(
+            "{:#}",
+            offer(&evil, Some(&signature), &[&public]).unwrap_err()
+        );
+        assert!(err.contains("does not match the file"), "{err}");
+    }
 
-        // Sign a fingerprint that does not match the (empty) payload.
+    #[test]
+    fn a_signed_update_still_needs_an_intact_payload() {
+        let (key, public) = test_key(1);
         let mut manifest = manifest_with_update("");
         manifest.fingerprint = "sha256:not-the-payload".into();
-        let (sk_path, pk) = write_key(dir.path());
-        manifest
-            .signatures
-            .push(crate::sign::sign_fingerprint(&sk_path, &manifest.fingerprint).unwrap());
         let bytes = artifact_bytes(&manifest);
-        let src = dir.path().join("demo-new");
-        std::fs::write(&src, &bytes).unwrap();
-
-        let mut installed = installed_with_update(&format!("file://{}", src.display()));
-        installed.update.as_mut().unwrap().public_key = Some(pk);
-        assert!(run(&self_path, &installed, &stable()).is_err());
+        let signature = test_sign(&key, crate::sign::NAMESPACE, &bytes);
+        assert!(offer(&bytes, Some(&signature), &[&public]).is_err());
     }
 
     #[test]
@@ -533,7 +532,7 @@ mod tests {
         std::fs::write(&src, &bytes).unwrap();
 
         let mut installed = installed_with_update(&format!("file://{}", src.display()));
-        installed.update.as_mut().unwrap().public_key = Some("RWxxx".into());
+        installed.update.as_mut().unwrap().trusted_keys = vec![test_key(1).1];
         assert!(run(&self_path, &installed, &stable()).is_err());
         assert_eq!(std::fs::read(&self_path).unwrap(), b"old binary");
 

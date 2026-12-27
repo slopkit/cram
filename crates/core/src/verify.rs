@@ -4,8 +4,8 @@
 //! fingerprint covers the payload it ships, and every embedded NAR matches its
 //! declared hash. Keeping the checks here means a change to either lands once.
 //!
-//! Authenticity (minisign) stays with the caller: `cram verify` checks against
-//! every `--pubkey` it was handed, while `update` checks the single key the
+//! Authenticity ([`crate::sign`]) stays with the caller: `cram verify` checks
+//! against every `--pubkey` it was handed, while `update` checks the keys the
 //! manifest pins.
 
 use crate::artifact;
@@ -16,10 +16,7 @@ use std::io::{Read, Seek};
 
 /// Recompute the manifest fingerprint, compare it with the one the manifest
 /// carries, then verify every embedded NAR against its declared hash.
-///
-/// Returns the recomputed fingerprint, which callers use to verify minisign
-/// signatures over it.
-pub fn integrity<R: Read + Seek>(manifest: &Manifest, reader: &mut R) -> Result<String> {
+pub fn integrity<R: Read + Seek>(manifest: &Manifest, reader: &mut R) -> Result<()> {
     let recomputed = manifest::fingerprint(&manifest.name, &manifest.version, &manifest.payload);
     if recomputed != manifest.fingerprint {
         bail!("fingerprint mismatch: artifact payload does not match its fingerprint");
@@ -28,7 +25,7 @@ pub fn integrity<R: Read + Seek>(manifest: &Manifest, reader: &mut R) -> Result<
     let entries: Vec<&manifest::PayloadEntry> = manifest.payload.iter().collect();
     store::verify_payload(&zip_bytes, &entries)
         .map_err(|err| anyhow!("payload integrity check failed: {err}"))?;
-    Ok(recomputed)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -62,8 +59,6 @@ mod tests {
             gc: GcPolicy { max_age_days: 30 },
             licenses: Vec::new(),
             update: None,
-            signatures: Vec::new(),
-            signers: Vec::new(),
         }
     }
 
@@ -89,12 +84,9 @@ mod tests {
     fn accepts_a_matching_fingerprint_and_empty_payload() {
         let payload = Vec::new();
         let fingerprint = manifest::fingerprint("demo", "1.0.0", &payload);
-        let manifest = manifest(payload, fingerprint.clone());
+        let manifest = manifest(payload, fingerprint);
         let bytes = artifact_with(&manifest, "", b"");
-        assert_eq!(
-            integrity(&manifest, &mut Cursor::new(bytes)).unwrap(),
-            fingerprint
-        );
+        integrity(&manifest, &mut Cursor::new(bytes)).unwrap();
     }
 
     #[test]

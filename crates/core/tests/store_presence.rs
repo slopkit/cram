@@ -35,8 +35,6 @@ fn manifest(payload: Vec<PayloadEntry>) -> Manifest {
         gc: GcPolicy { max_age_days: 30 },
         licenses: Vec::new(),
         update: None,
-        signatures: Vec::new(),
-        signers: Vec::new(),
     }
 }
 

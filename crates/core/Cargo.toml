@@ -16,7 +16,7 @@ zip = { version = "9", default-features = false }
 nix-nar.workspace = true
 rusqlite.workspace = true
 base64.workspace = true
-minisign.workspace = true
+ssh-key.workspace = true
 rustls.workspace = true
 reqwest.workspace = true
 

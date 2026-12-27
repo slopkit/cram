@@ -16,7 +16,9 @@ spec:
       description: Default channel pointer to move
     sign_key:
       default: ""
-      description: Name of the CI variable holding the minisign secret (empty = unsigned)
+      description: >-
+        Name of the CI file variable holding the signing key, an SSH private key
+        or an armored gpg secret key, without a passphrase (empty = unsigned)
     website_project:
       default: ""
       description: Project owning the update domain (empty = do not write pointers)

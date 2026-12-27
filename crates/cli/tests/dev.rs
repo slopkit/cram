@@ -64,6 +64,5 @@ bin = "bin/demo"
     assert!(String::from_utf8_lossy(&run.stderr).contains("build.log"));
 
     // The dev keypair exists and survives for the next run.
-    assert!(home.join("keys/dev.sec").is_file());
-    assert!(home.join("keys/dev.pub").is_file());
+    assert!(home.join("keys/dev_ed25519").is_file());
 }

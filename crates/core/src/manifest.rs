@@ -27,13 +27,6 @@ pub struct Manifest {
     pub licenses: Vec<LicenseNotice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<UpdateSpec>,
-    /// minisign signatures over `fingerprint`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub signatures: Vec<String>,
-    /// Base64 minisign public keys that produced `signatures` (informational;
-    /// a verifier must supply its own trusted key).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub signers: Vec<String>,
 }
 
 /// sha256 over name, version and the sorted payload NAR hashes.
@@ -57,9 +50,10 @@ pub struct UpdateSpec {
     /// Update base, e.g. `https://<domain>/.well-known/cram`. The runtime
     /// appends `/channels/<name>` or `/versions/<version>`.
     pub base: String,
-    /// minisign public key. When set, the fetched artifact must be signed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub public_key: Option<String>,
+    /// SSH public keys. When there are any, one of them must have signed the
+    /// fetched artifact.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -24,7 +24,7 @@ SBOM + notices; GitLab CI.
 - [x] `bwrap` -> `proot` mechanism ladder with per-path store binds
 - [x] Ref-graph/TTL GC with per-app roots + throttled background sweep
 - [x] `app update` (in-binary HTTPS, refs/pointers, atomic self-replace)
-- [x] minisign signing + fail-closed verification (`keygen`, `--sign`, `--pubkey`)
+- [x] SSH signatures + fail-closed verification (`--sign`, `--trusted-key`, `verify --pubkey`)
 - [x] CycloneDX SBOM + third-party notices embedded and emitted as sidecars
 - [x] Static musl `cram` CLI + launcher (`cargo zigbuild`) for hosts with no Nix
 - [x] Bundled static `bwrap`/`proot` embedded and extracted on first run (`nix/mechanisms.nix`)
@@ -98,7 +98,8 @@ it.
 
 ```toml
 [project]
-sign_key      = "CRAM_SIGN_KEY"        # CI file variable: minisign secret key
+sign_key      = "CRAM_SIGN_KEY"        # env var naming the signing key file, see Signing
+# trusted_keys  = ["ssh-ed25519 AAAA…"] # more keys that updates may be signed with
 website       = "slopkit/rig-website"  # GitLab project owning the app domain
 website_token = "CRAM_WEBSITE_TOKEN"   # env var holding a token with write access to `website`
 # website_optional = true              # this app has no update domain on purpose
@@ -340,21 +341,62 @@ the checkout to watch when the devenv root is not the project (a stack).
 
 ### Signing
 
+Cram signs with SSH keys, through `ssh-keygen` (OpenSSH). The
+key must be Ed25519:
+
 ```console
-$ cram keygen --secret cram.sec --public cram.pub     # unencrypted CI key
+$ ssh-keygen -t ed25519 -N "" -C releases -f release_key
 $ cram build --flake nixpkgs#hello --bin bin/hello \
-    --name hello --version 1.0.0 --sign cram.sec \
+    --name hello --version 1.0.0 --sign release_key \
     --update-url https://example.com/hello -o hello
-$ cram verify ./hello --pubkey cram.pub
+$ ls hello*
+hello  hello.sig
+$ cram verify ./hello --pubkey release_key.pub
 ```
 
-The signature covers the manifest fingerprint (sha256 over the payload's NAR
-hashes); each embedded NAR is also checked against its manifest hash on
-extraction, on `verify`, and before `update`. Unpacking a NAR also refuses
+`hello.sig` is the signature of the whole file: launcher, manifest, payload and
+bundled mechanisms. Publish it next to the app; `cram release` does. The app pins
+the public key, and its `update` fetches `<artifact URL>.sig` and refuses an
+update whose signature is missing or made with another key. Anyone can check a
+download without Cram:
+
+```console
+$ echo "releases $(cat release_key.pub)" > allowed_signers
+$ ssh-keygen -Y verify -f allowed_signers -I releases -n cram-release -s hello.sig < hello
+```
+
+The signature says who made a release, not that it is the newest one: a server
+can still offer an older signed release.
+
+Apart from the signature, each embedded NAR is checked against its manifest hash
+on extraction, on `verify`, and before `update`. Unpacking a NAR also refuses
 entries that would land outside its destination, so a payload cannot write
-through a symlink planted earlier in the same archive. When `--sign` and
-`--update-url` are combined, the matching public key is pinned in the artifact
-and `update` fails closed on a missing or invalid signature.
+through a symlink planted earlier in the same archive.
+
+**In CI**, `sign_key` names a protected file variable with the private key. It may
+also hold a gpg key (`gpg --armor --export-secret-keys`), so that one key signs
+your apps and an apt repository. Make it with the `auth` usage, or SSH cannot use
+it:
+
+```console
+$ gpg --quick-generate-key "Example releases" ed25519/cert,sign,auth - never
+$ gpg --export-ssh-key "Example releases" > release_key.pub
+```
+
+On your own machine, `--sign` also takes a public key file whose private half is
+in the running ssh-agent (or gpg-agent).
+
+**Changing the key.** An installed app accepts only the keys it was built with, so
+release once with the old key and the new one listed as trusted, then switch:
+
+```toml
+[project]
+trusted_keys = ["ssh-ed25519 AAAA…"]
+```
+
+Without a `cram.toml`, pass `--trusted-key`. People who skip that release have to
+reinstall, and so does everyone if you lose the only key: keep a copy of it. `cram
+release` refuses to publish an app whose signature these keys do not accept.
 
 #### Update refs
 
@@ -397,8 +439,8 @@ $ ./hello update --skip-signature
 ```
 
 `--channel`/`--version` select and persist a ref before updating; each clears
-the other, so the last one wins. `--skip-signature` skips only the minisign
-authenticity check; the fingerprint and every NAR hash are still verified.
+the other, so the last one wins. `--skip-signature` skips only the
+signature check; the fingerprint and every NAR hash are still verified.
 
 ### SBOM and notices
 

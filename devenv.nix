@@ -31,6 +31,7 @@ in
   packages = [
     pkgs.cargo-zigbuild
     pkgs.gnutar
+    pkgs.openssh # ssh-keygen signs artifacts
   ]
   ++ lib.optional (mbx != null) mbx;
 

@@ -7,7 +7,6 @@ use crate::manifest::{
 };
 use crate::nix;
 use crate::payload::{self, BuiltPayload};
-use crate::sign;
 use anyhow::{bail, Context, Result};
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
@@ -29,8 +28,8 @@ pub struct BuildOptions {
     pub relocatable: bool,
     pub licenses: Vec<LicenseNotice>,
     pub update_url: Option<String>,
-    /// minisign secret key used to sign the fingerprint.
-    pub sign_with: Option<PathBuf>,
+    /// Public keys the app requires on its updates.
+    pub trusted_keys: Vec<String>,
     /// Optional sidecar path for the generated CycloneDX SBOM.
     pub sbom_out: Option<PathBuf>,
     /// Optional sidecar path for the generated third-party notices.
@@ -57,7 +56,7 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
     let built = payload::build(&closure)?;
     let fingerprint = fingerprint(&opts.name, &opts.version, &built.entries);
 
-    let mut manifest = Manifest {
+    let manifest = Manifest {
         schema_version: SCHEMA_VERSION,
         name: opts.name.clone(),
         version: opts.version.clone(),
@@ -87,21 +86,9 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
         licenses: opts.licenses.clone(),
         update: opts.update_url.clone().map(|base| UpdateSpec {
             base,
-            public_key: None,
+            trusted_keys: opts.trusted_keys.clone(),
         }),
-        signatures: Vec::new(),
-        signers: Vec::new(),
     };
-
-    if let Some(secret_key) = &opts.sign_with {
-        let signature = sign::sign_fingerprint(secret_key, &manifest.fingerprint)?;
-        let public_key = sign::public_key_of(secret_key)?;
-        manifest.signatures.push(signature);
-        manifest.signers.push(public_key.clone());
-        if let Some(update) = manifest.update.as_mut() {
-            update.public_key = Some(public_key);
-        }
-    }
 
     let sbom = crate::sbom::build_sbom(&manifest)?;
     let notices = crate::sbom::build_notices(&manifest)?;

@@ -48,8 +48,6 @@ fn manifest(version: &str) -> Manifest {
         gc: GcPolicy { max_age_days: 30 },
         licenses: Vec::new(),
         update: None,
-        signatures: Vec::new(),
-        signers: Vec::new(),
     }
 }
 
@@ -158,6 +156,106 @@ fn local_dir_release_and_promote() {
         std::fs::read_to_string(root.join(".well-known/cram/channels/stable")).unwrap(),
         "http://127.0.0.1:1/artifacts/demo/0.5.0-dev.1/demo-linux-amd64"
     );
+}
+
+/// An SSH key pair at `<dir>/<name>` and `<name>.pub`; returns the public key.
+fn ssh_key(dir: &Path, name: &str) -> String {
+    let status = Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-C", "", "-f", name])
+        .current_dir(dir)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let public = std::fs::read_to_string(dir.join(format!("{name}.pub"))).unwrap();
+    public.trim().to_string()
+}
+
+fn ssh_sign(dir: &Path, key: &str, file: &Path) {
+    let _ = std::fs::remove_file(signature_of(file));
+    let status = Command::new("ssh-keygen")
+        .args(["-q", "-Y", "sign", "-n", "cram-release", "-f", key])
+        .arg(file)
+        .current_dir(dir)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn signature_of(path: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.sig", path.display()))
+}
+
+#[test]
+fn release_publishes_the_signature_and_refuses_what_apps_would_refuse() {
+    let (dir, artifact) = project();
+    let trusted = ssh_key(dir.path(), "ours");
+    ssh_key(dir.path(), "foreign");
+    let config = CONFIG.replace(
+        "[project]",
+        &format!("[project]\ntrusted_keys = [\"{trusted}\"]"),
+    );
+    std::fs::write(dir.path().join("cram.toml"), config).unwrap();
+    let root = dir.path().join("root");
+    let release = || {
+        cram(
+            dir.path(),
+            &["release", "--app", "demo", "--target", "local-dir"],
+        )
+        .arg("--dir")
+        .arg(&root)
+        .arg("--artifact")
+        .arg(&artifact)
+        .output()
+        .unwrap()
+    };
+
+    let out = release();
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("unsigned"), "{}", stderr(&out));
+    ssh_sign(dir.path(), "foreign", &artifact);
+    assert!(!release().status.success());
+    assert!(!root.exists());
+
+    ssh_sign(dir.path(), "ours", &artifact);
+    let out = release();
+    assert!(out.status.success(), "{}", stderr(&out));
+    let signature = std::fs::read(signature_of(&artifact)).unwrap();
+    for path in [
+        ".well-known/cram/channels/stable",
+        ".well-known/cram/versions/0.5.0-dev.1",
+        "artifacts/demo/0.5.0-dev.1/demo-linux-amd64",
+    ] {
+        let published = signature_of(&root.join(path));
+        assert_eq!(std::fs::read(&published).unwrap(), signature, "{path}");
+    }
+}
+
+#[test]
+fn verify_checks_the_signature_file() {
+    let (dir, artifact) = project();
+    ssh_key(dir.path(), "ours");
+    ssh_key(dir.path(), "foreign");
+    let verify = |args: &[&str]| {
+        cram(dir.path(), &["verify", "built"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = verify(&[]);
+    assert!(stderr(&out).contains("unsigned"), "{}", stderr(&out));
+    assert!(!verify(&["--pubkey", "ours.pub"]).status.success());
+
+    ssh_sign(dir.path(), "ours", &artifact);
+    let out = verify(&["--pubkey", "ours.pub"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stderr(&out).contains("signature ok"), "{}", stderr(&out));
+    assert!(!verify(&["--pubkey", "foreign.pub"]).status.success());
+
+    // Any changed byte, the launcher's too.
+    let mut bytes = std::fs::read(&artifact).unwrap();
+    bytes[2] ^= 1;
+    std::fs::write(&artifact, bytes).unwrap();
+    assert!(!verify(&["--pubkey", "ours.pub"]).status.success());
 }
 
 #[test]
@@ -302,6 +400,8 @@ fn gitlab_release_uploads_and_commits_pointers() {
     let (dir, artifact) = project();
     let bare = website(dir.path());
     let (bin, log) = fake_curl(dir.path());
+    ssh_key(dir.path(), "ours");
+    ssh_sign(dir.path(), "ours", &artifact);
 
     let mut cmd = cram(
         dir.path(),
@@ -326,7 +426,8 @@ fn gitlab_release_uploads_and_commits_pointers() {
     let url =
         "https://gl.example/api/v4/projects/7/packages/generic/demo/0.5.0-dev.1/demo-linux-amd64";
     assert!(curl.contains("--upload-file"), "{curl}");
-    assert!(curl.contains(url), "{curl}");
+    assert!(curl.contains(&format!("{url}.sig\n")), "{curl}");
+    assert!(curl.contains(&format!("{url}\n")), "{curl}");
     // The token travels on stdin, never in argv.
     assert!(curl.contains("JOB-TOKEN: jobsecret"), "{curl}");
     assert!(!curl

@@ -36,10 +36,12 @@ if [ -n "${CRAM_SIGN_KEY_VAR:-}" ]; then
     echo "sign_key names CI variable '$CRAM_SIGN_KEY_VAR', but it is not set" >&2
     exit 1
   fi
-  sign=(--sign "$sign_path")
+  # shellcheck source=sign-key.sh
+  . "$here/sign-key.sh" "$sign_path"
+  sign=(--sign "$CRAM_SIGN_FILE")
 fi
 
-nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#devenv -c \
+nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#devenv nixpkgs#openssh -c \
   "$CRAM" release --config "$CRAM_CONFIG" --app "$CRAM_APP" \
   --version "$version" --channel "$CRAM_CI_CHANNEL" \
   --runtime "$RUNTIME" \

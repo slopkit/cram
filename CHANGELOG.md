@@ -12,9 +12,19 @@ All notable changes to this project are documented here. The format follows [Kee
   notice. `cram analytics [on|off]` shows or changes it; `DO_NOT_TRACK=1` and
   `SLOPKIT_ANALYTICS=off` also turn it off. Packed apps and `cram-runtime`
   send nothing.
+- `[project] trusted_keys` and `cram build --trusted-key`: more keys that updates
+  may be signed with, to change the signing key without a reinstall. `cram
+  release` refuses an app that installed copies would not accept.
+- The release component's `sign_key` also takes a gpg secret key.
 
 ### Changed
 
+- Artifacts are signed with SSH keys instead of minisign, into a separate
+  `<artifact>.sig` that `ssh-keygen -Y verify` can check too. `cram release`
+  publishes it next to the artifact. `--sign`, `sign_key` and `verify --pubkey`
+  take SSH keys; make one with `ssh-keygen`. `cram keygen` is gone. An app built
+  by 0.1 with `--sign` cannot check the new signatures and has to be reinstalled;
+  unsigned ones update as before.
 - `update` fetches over reqwest (rustls on ring) instead of cram's own HTTP
   client, and trusts the host's CA store through the platform verifier
   instead of a compiled-in Mozilla root list. On Linux the host needs a
@@ -24,6 +34,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Security
 
+- The signature covers the whole artifact. Before, it covered only the payload
+  hashes: a signed artifact with a replaced launcher passed `cram verify` and
+  `update`.
 - `cram release` and the release component's `cram:bump` no longer put the
   website and push tokens in git URLs, and the component no longer passes the
   Attic token to `attic login`: arguments show in the process list. git reads
