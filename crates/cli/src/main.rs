@@ -6,6 +6,7 @@ mod config;
 mod dev;
 mod release;
 mod serve;
+mod signing;
 mod version_files;
 mod versioning;
 
@@ -24,7 +25,6 @@ const KNOWN_PATHS: &[&str] = &[
     "build",
     "inspect",
     "verify",
-    "keygen",
     "release",
     "promote",
     "dev",
@@ -51,18 +51,10 @@ enum Command {
     /// Validate the container of an artifact and, optionally, its signature.
     Verify {
         artifact: PathBuf,
-        /// Trusted minisign public key(s) to verify signatures against: a
-        /// public key file (`cram keygen --public`, `minisign -p`) or the
-        /// base64 key itself.
+        /// Trusted SSH public key(s): a `.pub` file or the key itself. The
+        /// signature is read from `<artifact>.sig`.
         #[arg(long = "pubkey")]
         pubkeys: Vec<String>,
-    },
-    /// Generate an unencrypted minisign key pair for release signing.
-    Keygen {
-        #[arg(long, default_value = "cram.sec")]
-        secret: PathBuf,
-        #[arg(long, default_value = "cram.pub")]
-        public: PathBuf,
     },
     /// Build an app, publish it to a release target, and move its channel.
     Release(Box<release::ReleaseArgs>),
@@ -183,15 +175,6 @@ fn dispatch(command: Command) -> Result<()> {
             artifact: path,
             pubkeys,
         } => verify(&path, &pubkeys),
-        Command::Keygen { secret, public } => {
-            cram_core::sign::generate_keypair(&secret, &public)?;
-            eprintln!(
-                "wrote secret key {} and public key {}",
-                secret.display(),
-                public.display()
-            );
-            Ok(())
-        }
         Command::Release(args) => release::release_cmd(*args),
         Command::Promote(args) => release::promote_cmd(args),
         Command::Dev(args) => dev::run(dev::Options {
@@ -220,7 +203,7 @@ fn dispatch(command: Command) -> Result<()> {
 }
 
 /// A `--pubkey` value as the key text: the contents of the file it names,
-/// or the value itself when no such file exists (a bare base64 key).
+/// or the value itself when no such file exists.
 fn read_pubkey(value: &str) -> Result<String> {
     let path = Path::new(value);
     if path.is_file() {
@@ -241,45 +224,19 @@ fn verify(path: &std::path::Path, pubkeys: &[String]) -> Result<()> {
     }
 
     let mut file = std::fs::File::open(path)?;
-    let recomputed = cram_core::verify::integrity(&manifest, &mut file)?;
+    cram_core::verify::integrity(&manifest, &mut file)?;
 
-    if pubkeys.is_empty() {
-        if manifest.signatures.is_empty() {
-            eprintln!("unsigned (fingerprint {})", manifest.fingerprint);
-        } else {
-            eprintln!(
-                "signed by {} key(s), but no --pubkey given to verify",
-                manifest.signers.len().max(1)
-            );
-        }
-    } else {
-        if manifest.signatures.is_empty() {
-            bail!("artifact is unsigned but --pubkey was given");
-        }
-        let mut verified = false;
-        let mut last: Option<String> = None;
-        'outer: for signature in &manifest.signatures {
-            for key in &pubkeys {
-                match cram_core::sign::verify_fingerprint(
-                    std::slice::from_ref(key),
-                    &recomputed,
-                    signature,
-                ) {
-                    Ok(()) => {
-                        verified = true;
-                        break 'outer;
-                    }
-                    Err(err) => last = Some(err.to_string()),
-                }
-            }
-        }
-        if !verified {
-            bail!(
-                "signature verification failed: {}",
-                last.unwrap_or_default()
-            );
-        }
+    let signature = signing::signature_path(path);
+    if !pubkeys.is_empty() {
+        let text = std::fs::read_to_string(&signature)
+            .with_context(|| format!("reading signature {}", signature.display()))?;
+        cram_core::sign::verify(&pubkeys, &std::fs::read(path)?, &text)
+            .context("signature verification failed")?;
         eprintln!("signature ok");
+    } else if signature.exists() {
+        eprintln!("signed, but no --pubkey given to verify");
+    } else {
+        eprintln!("unsigned (fingerprint {})", manifest.fingerprint);
     }
 
     eprintln!(
@@ -311,7 +268,7 @@ fn resolve_local_path(path: &str, base_dir: &Path) -> PathBuf {
 }
 
 /// Resolve `project.sign_key`, which names an environment variable holding the
-/// path to the minisign secret key.
+/// path to the signing key (see `signing`).
 fn resolve_sign_path(var: &str) -> Result<PathBuf> {
     let path =
         std::env::var(var).with_context(|| format!("sign_key env var `{var}` is not set"))?;
@@ -325,12 +282,10 @@ mod tests {
     #[test]
     fn pubkey_is_read_from_a_file_or_taken_as_given() {
         let dir = tempfile::tempdir().unwrap();
-        let (secret, public) = (dir.path().join("k.sec"), dir.path().join("k.pub"));
-        cram_core::sign::generate_keypair(&secret, &public).unwrap();
-        let key = cram_core::sign::public_key_of(&secret).unwrap();
-        let from_file = read_pubkey(public.to_str().unwrap()).unwrap();
-        assert!(from_file.contains("minisign public key"));
-        assert!(from_file.contains(&key));
+        let file = dir.path().join("k.pub");
+        std::fs::write(&file, "ssh-ed25519 AAAA someone").unwrap();
+        let key = read_pubkey(file.to_str().unwrap()).unwrap();
+        assert_eq!(key, "ssh-ed25519 AAAA someone");
         assert_eq!(read_pubkey(&key).unwrap(), key);
     }
 

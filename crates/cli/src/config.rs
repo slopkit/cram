@@ -18,6 +18,10 @@ pub struct Config {
 #[derive(Debug, Default, Deserialize)]
 pub struct Project {
     pub sign_key: Option<String>,
+    /// SSH public keys an update may be signed with besides the one that signs
+    /// this release. List the next key here before signing with it.
+    #[serde(default)]
+    pub trusted_keys: Vec<String>,
     pub website: Option<String>,
     pub website_token: Option<String>,
     /// `true` when the app deliberately has no update domain, so a release

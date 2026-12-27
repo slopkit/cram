@@ -10,7 +10,7 @@
 use crate::atomic;
 use crate::build::{build_one, BuildArgs};
 use crate::config::{self, CHANNELS, POINTER_ROOT, VERSIONS};
-use crate::{manifest_base_dir, resolve_local_path, resolve_sign_path};
+use crate::{manifest_base_dir, resolve_local_path, resolve_sign_path, signing};
 use anyhow::{bail, Context, Result};
 use clap::{Args, ValueEnum};
 use cram_core::artifact;
@@ -62,8 +62,8 @@ pub enum Outcome {
 }
 
 pub trait Target {
-    /// Upload `artifact` as `app` `version`, then point `version` and `channel`
-    /// at it.
+    /// Upload `artifact`, and its signature if it has one, as `app` `version`,
+    /// then point `version` and `channel` at it.
     fn publish(&self, app: &str, version: &str, channel: &str, artifact: &Path) -> Result<Outcome>;
     /// Point `channel` (and `version`) at an already published release.
     fn promote(&self, app: &str, version: &str, channel: &str) -> Result<Outcome>;
@@ -128,6 +128,17 @@ pub struct LocalDir {
     pub url: Option<String>,
 }
 
+/// Put the signature of `from` next to `to`, a copy of it. An unsigned one must
+/// not keep the signature of what was there before.
+fn copy_signature(from: &Path, to: &Path) -> Result<()> {
+    let signature = signing::signature_path(from);
+    if signature.exists() {
+        atomic::copy(&signature, &signing::signature_path(to))
+    } else {
+        signing::remove_signature(to)
+    }
+}
+
 impl LocalDir {
     fn pointer_path(&self, kind: &str, name: &str) -> PathBuf {
         self.dir.join(POINTER_ROOT).join(kind).join(name)
@@ -143,7 +154,10 @@ impl LocalDir {
                     &path,
                     format!("{}/{rel}", url.trim_end_matches('/')).as_bytes(),
                 )?,
-                None => atomic::link_or_copy(&artifact, &path)?,
+                None => {
+                    atomic::link_or_copy(&artifact, &path)?;
+                    copy_signature(&artifact, &path)?;
+                }
             }
         }
         Ok(())
@@ -186,6 +200,7 @@ impl Target for LocalDir {
     fn publish(&self, app: &str, version: &str, channel: &str, artifact: &Path) -> Result<Outcome> {
         let dest = self.dir.join(artifact_rel(app, version));
         atomic::copy(artifact, &dest)?;
+        copy_signature(artifact, &dest)?;
         self.write_pointers(app, version, channel)?;
         self.write_release_json(app, version, channel, &dest)?;
         Ok(Outcome::ChannelMoved)
@@ -296,17 +311,16 @@ impl Gitlab {
         Ok(())
     }
 
-    fn upload(&self, app: &str, version: &str, artifact: &Path) -> Result<()> {
-        let url = self.package_url(app, version);
-        let file = artifact.to_string_lossy();
-        eprintln!("cram: uploading {} to {url}", artifact.display());
+    fn upload(&self, file: &Path, url: &str) -> Result<()> {
+        eprintln!("cram: uploading {} to {url}", file.display());
+        let file = file.to_string_lossy();
         self.curl(&[
             "--retry",
             "5",
             "--retry-all-errors",
             "--upload-file",
             &file,
-            &url,
+            url,
         ])
     }
 
@@ -404,7 +418,13 @@ impl Gitlab {
 
 impl Target for Gitlab {
     fn publish(&self, app: &str, version: &str, channel: &str, artifact: &Path) -> Result<Outcome> {
-        self.upload(app, version, artifact)?;
+        let url = self.package_url(app, version);
+        let signature = signing::signature_path(artifact);
+        // First, so the artifact is never there without it.
+        if signature.exists() {
+            self.upload(&signature, &format!("{url}{}", cram_core::sign::SUFFIX))?;
+        }
+        self.upload(artifact, &url)?;
         self.move_pointers(app, version, channel)
     }
 
@@ -543,7 +563,7 @@ pub(crate) struct ReleaseArgs {
     /// Where to keep the built artifact (default: a scratch directory).
     #[arg(short, long)]
     output: Option<PathBuf>,
-    /// minisign secret key file; overrides `[project] sign_key`.
+    /// Signing key, as in `cram build --sign`; overrides `[project] sign_key`.
     #[arg(long)]
     sign: Option<PathBuf>,
     #[arg(long)]
@@ -703,6 +723,25 @@ fn finish(outcome: Outcome, app: &str) -> Result<()> {
     Ok(())
 }
 
+/// Installed apps check updates against the keys they know. A release they
+/// would refuse must fail here.
+fn check_signature(
+    cfg: &config::Config,
+    artifact: &Path,
+    manifest: &cram_core::manifest::Manifest,
+) -> Result<()> {
+    let mut keys = cfg.project.trusted_keys.clone();
+    if let Some(update) = &manifest.update {
+        keys.extend(update.trusted_keys.iter().cloned());
+    }
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let signature = std::fs::read_to_string(signing::signature_path(artifact))
+        .context("it is unsigned, but apps expect a signature: pass --sign or set sign_key")?;
+    cram_core::sign::verify(&keys, &std::fs::read(artifact)?, &signature)
+}
+
 pub(crate) fn release_cmd(args: ReleaseArgs) -> Result<()> {
     let cfg = config::load(&args.config)?;
     let base_dir = manifest_base_dir(&args.config);
@@ -777,7 +816,8 @@ pub(crate) fn release_cmd(args: ReleaseArgs) -> Result<()> {
             build_one(
                 &build_args,
                 Some(app),
-                sign,
+                sign.as_deref(),
+                &cfg.project.trusted_keys,
                 Some(&base_dir),
                 Some(&version),
             )?;
@@ -795,6 +835,8 @@ pub(crate) fn release_cmd(args: ReleaseArgs) -> Result<()> {
             app.name
         );
     }
+    check_signature(&cfg, &artifact_path, &built)
+        .with_context(|| format!("{} cannot be released", artifact_path.display()))?;
     let outcome = target.publish(&app.name, &version, &channel, &artifact_path)?;
     eprintln!("cram: released {} {version} (channel {channel})", app.name);
     finish(outcome, &app.name)

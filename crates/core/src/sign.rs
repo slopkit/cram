@@ -1,179 +1,83 @@
-//! minisign signing and verification.
-//!
-//! We sign the manifest's `fingerprint` (a sha256 over name, version and the
-//! payload's NAR hashes). Verifying that signature plus recomputing the
-//! fingerprint binds the whole payload to a trusted key.
+//! Checks update signatures. `cram build --sign` has `ssh-keygen -Y sign` write
+//! one next to the artifact, over the whole file; this module only verifies, so
+//! no signing code ships inside apps.
 
-use anyhow::{bail, Context, Result};
-use minisign::{PublicKey, PublicKeyBox, SecretKey, SecretKeyBox, SignatureBox};
-use std::io::Cursor;
-use std::path::Path;
+use anyhow::{Context, Result};
+use ssh_key::{PublicKey, SshSig};
 
-/// Load an *unencrypted* minisign secret key.
-fn load_secret_key(path: &Path) -> Result<SecretKey> {
-    let contents = std::fs::read_to_string(path)
-        .with_context(|| format!("reading minisign secret key {}", path.display()))?;
-    let boxed = SecretKeyBox::from_string(&contents)
-        .with_context(|| format!("parsing minisign secret key {}", path.display()))?;
-    SecretKey::from_unencrypted_box(boxed)
-        .context("only unencrypted minisign secret keys are supported")
+/// The `-n` of `ssh-keygen -Y sign`: a signature the same key made for another
+/// purpose does not pass for a release.
+pub const NAMESPACE: &str = "cram-release";
+/// `ssh-keygen` appends this to the name of the file it signs.
+pub const SUFFIX: &str = ".sig";
+
+/// Require a signature over `artifact` by one of `keys` (OpenSSH format).
+pub fn verify(keys: &[String], artifact: &[u8], signature: &str) -> Result<()> {
+    let signature = SshSig::from_pem(signature).context("malformed signature")?;
+    let keys = keys
+        .iter()
+        .map(|key| parse_key(key))
+        .collect::<Result<Vec<_>>>()?;
+    let trusted = keys
+        .iter()
+        .find(|key| key.key_data() == signature.public_key())
+        .context("signed with a key that is not trusted")?;
+    trusted
+        .verify(NAMESPACE, artifact, &signature)
+        .context("the signature does not match the file")
 }
 
-/// Sign a fingerprint with a minisign secret key file.
-pub fn sign_fingerprint(secret_key: &Path, fingerprint: &str) -> Result<String> {
-    let sk = load_secret_key(secret_key)?;
-    let pk = PublicKey::from_secret_key(&sk).ok();
-    let signature = minisign::sign(
-        pk.as_ref(),
-        &sk,
-        Cursor::new(fingerprint.as_bytes()),
-        None,
-        None,
-    )
-    .context("signing fingerprint")?;
-    Ok(signature.to_string())
+/// `key` as `<type> <base64>`, without its comment.
+pub fn normalize_key(key: &str) -> Result<String> {
+    Ok(PublicKey::from(parse_key(key)?.key_data().clone()).to_openssh()?)
 }
 
-/// Generate an unencrypted minisign key pair for release signing.
-pub fn generate_keypair(secret_path: &Path, public_path: &Path) -> Result<()> {
-    let keypair = minisign::KeyPair::generate_unencrypted_keypair()
-        .context("generating minisign key pair")?;
-    let secret_box = keypair.sk.to_box(Some("cram signing key"))?;
-    std::fs::write(secret_path, secret_box.into_string())
-        .with_context(|| format!("writing {}", secret_path.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut perms = std::fs::metadata(secret_path)?.permissions();
-        perms.set_mode(0o600);
-        std::fs::set_permissions(secret_path, perms)?;
-    }
-    let public_box = keypair.pk.to_box()?;
-    std::fs::write(public_path, public_box.into_string())
-        .with_context(|| format!("writing {}", public_path.display()))?;
-    Ok(())
-}
-
-/// The secret and public key paths of the development keypair under `dir`.
-pub fn dev_key_paths(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
-    (dir.join("dev.sec"), dir.join("dev.pub"))
-}
-
-/// Ensure a development keypair exists under `dir`, generating it on first
-/// use, and return `(secret, public)` paths. Local builds sign with it and pin
-/// its public key, so `update` verification stays fail-closed without a
-/// production secret on the machine. An existing pair is never overwritten.
-pub fn ensure_dev_keypair(dir: &Path) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
-    let (secret, public) = dev_key_paths(dir);
-    if secret.exists() && public.exists() {
-        return Ok((secret, public));
-    }
-    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    // Write to temporaries and rename, so a concurrent first run (two threads
-    // starting `cram dev` together) never observes a half-written pair.
-    let tmp_secret = dir.join(format!("dev.sec.{}.tmp", std::process::id()));
-    let tmp_public = dir.join(format!("dev.pub.{}.tmp", std::process::id()));
-    generate_keypair(&tmp_secret, &tmp_public)?;
-    std::fs::rename(&tmp_public, &public)
-        .with_context(|| format!("installing {}", public.display()))?;
-    std::fs::rename(&tmp_secret, &secret)
-        .with_context(|| format!("installing {}", secret.display()))?;
-    Ok((secret, public))
-}
-
-/// The base64 public key corresponding to a secret key file.
-pub fn public_key_of(secret_key: &Path) -> Result<String> {
-    let sk = load_secret_key(secret_key)?;
-    let pk = PublicKey::from_secret_key(&sk).context("deriving public key")?;
-    Ok(pk.to_base64())
-}
-
-/// Verify a fingerprint against any of the given public keys.
-pub fn verify_fingerprint(
-    public_keys: &[String],
-    fingerprint: &str,
-    signature: &str,
-) -> Result<()> {
-    if public_keys.is_empty() {
-        bail!("no public key provided to verify the signature");
-    }
-    let signature_box =
-        SignatureBox::from_string(signature).context("malformed minisign signature")?;
-    let mut last_error: Option<String> = None;
-    for key in public_keys {
-        let pk = PublicKeyBox::from_string(key)
-            .and_then(|boxed| boxed.into_public_key())
-            .or_else(|_| PublicKey::from_base64(key))
-            .with_context(|| format!("invalid minisign public key `{key}`"))?;
-        match minisign::verify(
-            &pk,
-            &signature_box,
-            Cursor::new(fingerprint.as_bytes()),
-            true,
-            false,
-            false,
-        ) {
-            Ok(()) => return Ok(()),
-            Err(err) => last_error = Some(err.to_string()),
-        }
-    }
-    bail!(
-        "signature did not verify against any public key: {}",
-        last_error.unwrap_or_default()
-    )
+fn parse_key(key: &str) -> Result<PublicKey> {
+    PublicKey::from_openssh(key.trim())
+        .with_context(|| format!("invalid public key `{}`", key.trim()))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use minisign::KeyPair;
+    use ssh_key::{private::Ed25519Keypair, HashAlg, LineEnding, PrivateKey};
 
-    fn write_unencrypted_keypair(dir: &Path) -> (std::path::PathBuf, String) {
-        let kp = KeyPair::generate_unencrypted_keypair().unwrap();
-        let sk_path = dir.join("key.sec");
-        let sk_box = kp.sk.to_box(Some("test")).unwrap();
-        std::fs::write(&sk_path, sk_box.into_string()).unwrap();
-        (sk_path, kp.pk.to_base64())
+    pub(crate) fn test_key(seed: u8) -> (PrivateKey, String) {
+        let key = PrivateKey::from(Ed25519Keypair::from_seed(&[seed; 32]));
+        let public = key.public_key().to_openssh().unwrap();
+        (key, public)
+    }
+
+    pub(crate) fn test_sign(key: &PrivateKey, namespace: &str, data: &[u8]) -> String {
+        key.sign(namespace, HashAlg::Sha512, data)
+            .unwrap()
+            .to_pem(LineEnding::LF)
+            .unwrap()
     }
 
     #[test]
-    fn signs_and_verifies() {
-        let dir = tempfile::tempdir().unwrap();
-        let (sk, pk) = write_unencrypted_keypair(dir.path());
-        let signature = sign_fingerprint(&sk, "sha256:abc").unwrap();
-        verify_fingerprint(&[pk], "sha256:abc", &signature).unwrap();
+    fn accepts_only_a_trusted_key_the_right_purpose_and_the_same_bytes() {
+        let (key, public) = test_key(1);
+        let (_, other) = test_key(2);
+        let signature = test_sign(&key, NAMESPACE, b"artifact");
+        verify(std::slice::from_ref(&public), b"artifact", &signature).unwrap();
+        verify(&[other.clone(), public.clone()], b"artifact", &signature).unwrap();
+
+        assert!(verify(&[], b"artifact", &signature).is_err());
+        assert!(verify(&[other], b"artifact", &signature).is_err());
+        assert!(verify(std::slice::from_ref(&public), b"changed", &signature).is_err());
+        assert!(verify(std::slice::from_ref(&public), b"artifact", "junk").is_err());
+        let elsewhere = test_sign(&key, "git", b"artifact");
+        assert!(verify(&[public], b"artifact", &elsewhere).is_err());
     }
 
+    /// Made with OpenSSH: `printf hello > f; ssh-keygen -Y sign -n cram-release -f key f`.
     #[test]
-    fn rejects_tampered_fingerprint() {
-        let dir = tempfile::tempdir().unwrap();
-        let (sk, pk) = write_unencrypted_keypair(dir.path());
-        let signature = sign_fingerprint(&sk, "sha256:abc").unwrap();
-        assert!(verify_fingerprint(&[pk], "sha256:tampered", &signature).is_err());
-    }
-
-    #[test]
-    fn public_key_of_matches() {
-        let dir = tempfile::tempdir().unwrap();
-        let (sk, pk) = write_unencrypted_keypair(dir.path());
-        assert_eq!(public_key_of(&sk).unwrap(), pk);
-    }
-
-    #[test]
-    fn dev_keypair_is_created_once_and_signs() {
-        let dir = tempfile::tempdir().unwrap();
-        let keys = dir.path().join("keys");
-        let (sk, pk_file) = ensure_dev_keypair(&keys).unwrap();
-        assert!(sk.exists() && pk_file.exists());
-        let first = std::fs::read(&sk).unwrap();
-
-        // A second call reuses the pair instead of rotating it.
-        let (sk2, _) = ensure_dev_keypair(&keys).unwrap();
-        assert_eq!(sk2, sk);
-        assert_eq!(std::fs::read(&sk).unwrap(), first);
-
-        let pk = public_key_of(&sk).unwrap();
-        let signature = sign_fingerprint(&sk, "sha256:abc").unwrap();
-        verify_fingerprint(&[pk], "sha256:abc", &signature).unwrap();
+    fn reads_what_ssh_keygen_writes() {
+        let key = include_str!("../tests/data/ssh-keygen.pub");
+        let signature = include_str!("../tests/data/ssh-keygen.sig");
+        verify(&[key.to_string()], b"hello", signature).unwrap();
+        assert!(verify(&[key.to_string()], b"hellO", signature).is_err());
+        assert!(!normalize_key(key).unwrap().contains("a comment"));
     }
 }

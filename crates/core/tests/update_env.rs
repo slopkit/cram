@@ -7,9 +7,10 @@ use cram_core::manifest::{
 };
 use cram_core::settings::Ref;
 use cram_core::update::{self, UpdateOptions};
+use ssh_key::{private::Ed25519Keypair, HashAlg, LineEnding, PrivateKey};
 use std::io::Write;
 
-fn manifest(version: &str, base: &str, public_key: Option<String>) -> Manifest {
+fn manifest(version: &str, base: &str, trusted_keys: Vec<String>) -> Manifest {
     Manifest {
         schema_version: SCHEMA_VERSION,
         name: "demo".into(),
@@ -35,10 +36,8 @@ fn manifest(version: &str, base: &str, public_key: Option<String>) -> Manifest {
         licenses: Vec::new(),
         update: Some(UpdateSpec {
             base: base.into(),
-            public_key,
+            trusted_keys,
         }),
-        signatures: Vec::new(),
-        signers: Vec::new(),
     }
 }
 
@@ -71,42 +70,44 @@ fn env_override_redirects_update_and_keeps_signature_pinning() {
     // The local target: <root>/channels/dev is the artifact itself.
     let root = dir.path().join("target");
     std::fs::create_dir_all(root.join("channels")).unwrap();
-    let (secret, _) = cram_core::sign::ensure_dev_keypair(&dir.path().join("keys")).unwrap();
-    let public_key = cram_core::sign::public_key_of(&secret).unwrap();
-
-    let mut next = manifest("0.5.0-dev.1", "", None);
-    next.signatures
-        .push(cram_core::sign::sign_fingerprint(&secret, &next.fingerprint).unwrap());
-    next.signers.push(public_key.clone());
-    let bytes = artifact(&next);
+    let key = PrivateKey::from(Ed25519Keypair::from_seed(&[1; 32]));
+    let public_key = key.public_key().to_openssh().unwrap();
+    let bytes = artifact(&manifest("0.5.0-dev.1", "", Vec::new()));
+    let signature = key
+        .sign(cram_core::sign::NAMESPACE, HashAlg::Sha512, &bytes)
+        .unwrap()
+        .to_pem(LineEnding::LF)
+        .unwrap();
 
     // Serve it over HTTP from a thread.
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let served = bytes.clone();
+    let responses = [("", bytes.clone()), (".sig", signature.into_bytes())];
     let server = std::thread::spawn(move || {
         use std::io::{BufRead, BufReader};
-        let (mut sock, _) = listener.accept().unwrap();
-        let mut reader = BufReader::new(sock.try_clone().unwrap());
-        let mut request = String::new();
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            if line == "\r\n" {
-                break;
+        for (suffix, served) in responses {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(sock.try_clone().unwrap());
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" {
+                    break;
+                }
+                request.push_str(&line);
             }
-            request.push_str(&line);
+            assert!(
+                request.starts_with(&format!("GET /.well-known/cram/channels/dev{suffix} ")),
+                "{request}"
+            );
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+                served.len()
+            );
+            sock.write_all(head.as_bytes()).unwrap();
+            sock.write_all(&served).unwrap();
         }
-        assert!(
-            request.starts_with("GET /.well-known/cram/channels/dev "),
-            "{request}"
-        );
-        let head = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
-            served.len()
-        );
-        sock.write_all(head.as_bytes()).unwrap();
-        sock.write_all(&served).unwrap();
     });
 
     // The running app was baked for production: an unreachable https base and
@@ -114,7 +115,7 @@ fn env_override_redirects_update_and_keeps_signature_pinning() {
     let installed = manifest(
         "0.5.0-dev.0",
         "https://prod.invalid/.well-known/cram",
-        Some(public_key),
+        vec![public_key],
     );
     std::env::set_var(
         "CRAM_UPDATE_URL",

@@ -29,7 +29,8 @@ nix-nar = "0.6"
 # outside the cargo-deny allowlist) and the wasm FFI; the store needs neither.
 rusqlite = { version = "0.42", default-features = false, features = ["bundled"] }
 base64 = "0.22"
-minisign = "0.10"
+# Verifies update signatures; only the tests sign with it.
+ssh-key = { version = "0.7", default-features = false, features = ["ed25519", "std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The updater's HTTP client. `rustls-no-provider` keeps aws-lc out: binaries
 # install rustls' ring provider at start, and reqwest trusts the platform

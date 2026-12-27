@@ -82,7 +82,7 @@ in
 
     processes.cram-dev = {
       exec = ''
-        export PATH="$CRAM_DEV_HOME/bin:$PATH"
+        export PATH="$CRAM_DEV_HOME/bin:$PATH:${pkgs.openssh}/bin" # it signs with ssh-keygen
         cd ${lib.escapeShellArg cfg.root}
         exec ${cram} dev --config ${lib.escapeShellArg cfg.config} ${appFlags}
       '';

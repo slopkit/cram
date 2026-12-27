@@ -1,7 +1,7 @@
 //! `cram build`: turn a flake or devenv project into one or more artifacts.
 
 use crate::config;
-use crate::{manifest_base_dir, resolve_local_path, resolve_sign_path};
+use crate::{manifest_base_dir, read_pubkey, resolve_local_path, resolve_sign_path, signing};
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use cram_core::pack::{self, BuildOptions};
@@ -61,10 +61,15 @@ pub(crate) struct BuildArgs {
     /// Run the binary in place, without bwrap/proot (static executables only).
     #[arg(long)]
     pub(crate) relocatable: bool,
-    /// minisign secret key file; signs the artifact fingerprint (and pins the
-    /// matching public key for `update` verification).
+    /// SSH key file to sign the artifact with (into `<output>.sig`), or the
+    /// public key of one in the running ssh-agent. The app then refuses updates
+    /// that are not signed with it.
     #[arg(long)]
     pub(crate) sign: Option<PathBuf>,
+    /// Another SSH public key (a `.pub` file or the key itself) that updates may
+    /// be signed with. Repeatable. With --config, set `[project] trusted_keys`.
+    #[arg(long = "trusted-key", conflicts_with = "config")]
+    pub(crate) trusted_keys: Vec<String>,
     /// Also write the CycloneDX SBOM to this path (it is always embedded).
     #[arg(long)]
     pub(crate) sbom: Option<PathBuf>,
@@ -82,7 +87,14 @@ pub(crate) struct BuildArgs {
 pub(crate) fn build(args: BuildArgs) -> Result<()> {
     match &args.config {
         Some(path) => build_from_config(&args, path),
-        None => build_one(&args, None, args.sign.clone(), None, None),
+        None => {
+            let trusted = args
+                .trusted_keys
+                .iter()
+                .map(|key| read_pubkey(key))
+                .collect::<Result<Vec<_>>>()?;
+            build_one(&args, None, args.sign.as_deref(), &trusted, None, None)
+        }
     }
 }
 
@@ -113,7 +125,14 @@ fn build_from_config(args: &BuildArgs, path: &Path) -> Result<()> {
             .with_context(|| format!("creating output directory {}", args.output.display()))?;
     }
     for app in selected {
-        build_one(args, Some(app), sign.clone(), Some(&base_dir), None)?;
+        build_one(
+            args,
+            Some(app),
+            sign.as_deref(),
+            &cfg.project.trusted_keys,
+            Some(&base_dir),
+            None,
+        )?;
     }
     Ok(())
 }
@@ -256,7 +275,8 @@ fn resolve_app(
 pub(crate) fn build_one(
     args: &BuildArgs,
     app: Option<&config::App>,
-    sign: Option<PathBuf>,
+    sign: Option<&Path>,
+    trusted_keys: &[String],
     base_dir: Option<&Path>,
     version_override: Option<&str>,
 ) -> Result<()> {
@@ -282,13 +302,17 @@ pub(crate) fn build_one(
         relocatable: resolved.relocatable,
         licenses: Vec::new(),
         update_url: resolved.update_url,
-        sign_with: sign,
+        trusted_keys: pinned_keys(sign, trusted_keys)?,
         sbom_out: args.sbom.clone(),
         notices_out: args.notices.clone(),
         bwrap: args.bwrap.clone(),
         proot: args.proot.clone(),
     };
     let manifest = pack::build(&opts)?;
+    match sign {
+        Some(key) => signing::sign(key, &output)?,
+        None => signing::remove_signature(&output)?,
+    }
     eprintln!(
         "built {} {} -> {} ({} store paths, {} bytes manifest)",
         manifest.name,
@@ -298,6 +322,28 @@ pub(crate) fn build_one(
         manifest.to_json_bytes_pretty()?.len()
     );
     Ok(())
+}
+
+/// The keys the app requires on its updates: the one that signs this build and
+/// the `trusted` ones. None without a signing key: whoever ships an unsigned
+/// app would lock it out of its next unsigned update.
+fn pinned_keys(sign: Option<&Path>, trusted: &[String]) -> Result<Vec<String>> {
+    let Some(key) = sign else {
+        if !trusted.is_empty() {
+            eprintln!(
+                "cram: warning: not signing, so this build takes updates without a signature"
+            );
+        }
+        return Ok(Vec::new());
+    };
+    let mut keys = vec![signing::public_key(key)?];
+    for key in trusted {
+        let key = cram_core::sign::normalize_key(key)?;
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    Ok(keys)
 }
 
 fn default_runtime() -> Result<PathBuf> {
