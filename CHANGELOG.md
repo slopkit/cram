@@ -13,9 +13,10 @@ All notable changes to this project are documented here. The format follows [Kee
   `SLOPKIT_ANALYTICS=off` also turn it off. Packed apps and `cram-runtime`
   send nothing.
 - `[project] trusted_keys` and `cram build --trusted-key`: more keys that updates
-  may be signed with, to change the signing key without a reinstall. `cram
-  release` refuses an app that installed copies would not accept.
+  may be signed with, to change the signing key without a reinstall. With
+  them set, `cram release` refuses an unsigned app.
 - The release component's `sign_key` also takes a gpg secret key.
+- Cram's own releases are signed, with the gpg key "SlopKit releases".
 
 ### Changed
 

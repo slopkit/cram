@@ -396,7 +396,8 @@ trusted_keys = ["ssh-ed25519 AAAA…"]
 
 Without a `cram.toml`, pass `--trusted-key`. People who skip that release have to
 reinstall, and so does everyone if you lose the only key: keep a copy of it. `cram
-release` refuses to publish an app whose signature these keys do not accept.
+release` refuses to publish an unsigned app when `trusted_keys` is set, and any app
+whose signature does not match its own keys.
 
 #### Update refs
 

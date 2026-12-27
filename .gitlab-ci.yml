@@ -44,6 +44,7 @@ include:
       website_root: public
       website_token: CRAM_WEBSITE_TOKEN
       push_token: CRAM_PUSH_TOKEN
+      sign_key: CRAM_RELEASE_KEY
       tag_format: "{version}"
       # Publishing a release on a semver tag also publishes the CI/CD Catalog
       # component (templates/release) at that version.
