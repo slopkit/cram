@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "cram-adapter-devenv"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "tempfile",
@@ -342,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "cram-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "cram-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "cram-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "cram-core",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "cram-windows-launcher"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
 ]
