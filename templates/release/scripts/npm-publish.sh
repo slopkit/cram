@@ -17,7 +17,7 @@ registry="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/npm/"
 export NPM_CONFIG_USERCONFIG="${CI_PROJECT_DIR:-$PWD}/.npmrc-cram-publish"
 
 # shellcheck disable=SC2016 # expanded by the inner bash
-nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#nodejs_24 -c bash -euo pipefail -c '
+nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#nodejs_26 -c bash -euo pipefail -c '
   registry="$1"
   name="$(node -p "require(\"./package.json\").name")"
   version="$(node -p "require(\"./package.json\").version")"
