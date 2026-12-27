@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- The release component's `cram:npm-publish` job runs on Node 26 instead of 24.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
