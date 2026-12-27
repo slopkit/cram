@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 
 - Anonymous usage telemetry in the `cram` CLI: one `cli.command.completed`
@@ -157,5 +159,6 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Updated the bundled SQLite to 3.54.1, closing the memory disclosure described in RUSTSEC-2026-0459.
 
-[Unreleased]: https://gitlab.techtailors.net/slopkit/cram/-/compare/0.1.0...main
+[Unreleased]: https://gitlab.techtailors.net/slopkit/cram/-/compare/0.2.0...main
+[0.2.0]: https://gitlab.techtailors.net/slopkit/cram/-/compare/0.1.0...0.2.0
 [0.1.0]: https://gitlab.techtailors.net/slopkit/cram/-/tags/0.1.0
