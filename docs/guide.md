@@ -106,7 +106,7 @@ website_token = "CRAM_WEBSITE_TOKEN"   # env var holding a token with write acce
 # website_root  = "public"             # web root inside `website` (CRAM_WEBSITE_ROOT); default "."
 
 [release]                              # optional; every key has an env override
-# target = "gitlab"                    # or "local-dir"          (CRAM_RELEASE_TARGET)
+# target = "gitlab"                    # or "pile", "local-dir"  (CRAM_RELEASE_TARGET)
 # dir    = ".cram/release"             # local-dir web root      (CRAM_RELEASE_DIR)
 # url    = "http://127.0.0.1:8080"     # local-dir served at     (CRAM_RELEASE_URL)
 
@@ -114,6 +114,7 @@ website_token = "CRAM_WEBSITE_TOKEN"   # env var holding a token with write acce
 name     = "rig-runtime"
 version  = "1.2.3"                     # per-app version (source of truth)
 domain   = "rig-runtime.slopkit.dev"   # one domain per app
+# update_url = "https://…"             # the whole update address, see Releasing from Pile
 channels = ["stable", "beta"]          # channels this app maintains
 devenv   = "."                         # path to a devenv project
 bin      = "bin/rig-runtime"           # executable relative to the profile
@@ -130,7 +131,7 @@ bin      = "bin/rig-runtime"           # executable relative to the profile
 (mirrors `cram build`). `channels` MUST contain at least `stable`, and its first
 entry is the release channel a plain release moves. `domain` is the app's update
 host: the embedded update URL is the **base**
-`https://<domain>/.well-known/cram`, and resolving the ref (a channel or an exact
+`https://<domain>/.well-known/cram`, or `update_url` when that is set, and resolving the ref (a channel or an exact
 version) is the runtime's job, so one artifact can be promoted across channels
 without rebuilding.
 
@@ -237,6 +238,9 @@ $ cram promote --app pot --version 0.5.0 --channel beta
   `curl` and `git`.
   With no website project, the release exits 42 ("published, but no channel
   moved") unless `website_optional` / `CRAM_WEBSITE_OPTIONAL=true`.
+- **`pile`**. Uploads `<app>-linux-amd64` and its signature as a file package to
+  [Pile](https://gitlab.techtailors.net/slopkit/pile) and moves the channel, see
+  [Releasing from Pile](#releasing-from-pile).
 - **`local-dir`**. Mirrors the same layout into a directory that stands in for
   the update domain's web root, plus `artifacts/<app>/<version>/`. With a
   `url`, pointers are URL pointers like production; without one they hold the
@@ -298,6 +302,108 @@ Every job clones slopkit/cram at `cram_ref` and runs the scripts in
 they drive come from one commit. A project job that needs the CLI itself runs
 `- !reference [.cram:fetch-tool, script]`, which exports `CRAM`, `RUNTIME`,
 `CRAM_BWRAP` and `CRAM_PROOT`.
+
+#### Releasing from Pile
+
+In Pile an app is a file package with the app's name. A version is fixed for
+ever, a channel is a tag on the package, and Pile answers installed copies
+itself. No website project and no pointer files are needed.
+
+```toml
+[release]
+target = "pile"
+
+[[app]]
+name       = "hunt"
+update_url = "https://pile.example.com/pkg/acme/files/hunt/.well-known/cram"
+# ...
+```
+
+`update_url` is `<Pile>/pkg/<organisation>/files/<app>/.well-known/cram`. It takes
+the place of `domain`.
+
+The target reads `PILE_URL`, `PILE_ORG` and `PILE_TOKEN` (or a file named by
+`PILE_TOKEN_FILE`), which every Pile Check has. By hand, use a token that was made
+with `release`, and set `PILE_REPO` to the repository for the first release. The
+token is only sent to `PILE_URL`, and without HTTPS only to this computer or
+inside of a Check.
+
+```console
+$ cram release --app hunt --target pile
+$ cram promote --app hunt --version 0.5.0 --channel beta --target pile
+```
+
+- Installed copies ask without a token, so the package has to be public. A new
+  one is not: the first release ends with exit code 42 and says so. An admin makes
+  it public in Pile. Then release again; the same file twice is no error.
+- A release in Pile comes from a protected branch or tag, or from a token that
+  may release. Pile refuses another file under a version that is out.
+- Every upload is tried again when the server is away, for up to a minute.
+
+**As a Check.** Cram shares the release in `.pile/shared/release.toml`:
+
+```toml
+# .pile/checks.toml
+[use.cram]
+from = "cram"
+version = "0.3.0"
+file = "release"
+with = { app = "hunt", version = "0.3.0", tags = "v*" }
+```
+
+```toml
+# .pile/settings.toml
+[rules]
+protected = ["v*"]
+```
+
+`version` is there twice because a shared Check does not know its own: once for
+the file, once for the tool it builds. The Check runs on the tag, compares it with
+every `version_files` entry, builds, signs with the secret `CRAM_RELEASE_KEY` of
+the profile `production` (`sign_key` names another one) and releases. Declare the
+secret in `secretspec.toml`; its value is the key itself, not a file. Make the tag
+in Pile, on a commit of `main`: `pile repo tag v0.5.0`. Pushing a protected tag
+with git is refused. There is no `cram:bump`: run `cram bump` in a Thread and
+land it.
+
+#### Moving an app from its domain to Pile
+
+Copies that people have installed ask the address they were built with, and
+nothing but an update can change that. So the move is one release that is
+published in both places and asks the new one:
+
+1. Import the older versions into Pile, if people may still go back to them, and
+   make the package public.
+2. Set `update_url` in `cram.toml`. Keep `domain` and `[project] website`. Bump
+   the version.
+3. Release it in Pile, and keep the file and its signature:
+
+   ```console
+   $ cram release --app hunt --target pile -o hunt-linux-amd64
+   ```
+
+4. Release that same file on the old address. It is signed with the same key as
+   always, which is why old copies take it:
+
+   ```console
+   $ cram release --app hunt --target gitlab --artifact hunt-linux-amd64
+   ```
+
+   Outside of GitLab CI this needs `CI_API_V4_URL`, `CI_PROJECT_ID`,
+   `CI_SERVER_HOST`, `CRAM_GITLAB_TOKEN` and the website token.
+5. Set `[release] target = "pile"`. This was the last release on the old address.
+
+In step 4 cram asks the new address first, as an installed copy would: without a
+token, with the signature checked. It refuses to go on unless Pile has this very
+file under this version and a release on the channel. A copy that moved to an
+address without an answer could not be reached again.
+
+Leave the old address as it is, with the pointers of the last release and the
+file in GitLab's registry. A copy that wakes up a year later updates to that
+release first and to the newest one with the next `update`. Each channel moves on
+its own: release or promote the last version to `beta` as well, first in Pile.
+To take the move back before copies were moved, promote an older version on the
+old address. Copies that did move only follow Pile.
 
 ### Local development loop
 

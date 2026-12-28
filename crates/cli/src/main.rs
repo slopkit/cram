@@ -4,6 +4,7 @@ mod atomic;
 mod build;
 mod config;
 mod dev;
+mod pile;
 mod release;
 mod serve;
 mod signing;

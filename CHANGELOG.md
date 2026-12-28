@@ -4,7 +4,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `cram release` and `cram promote --target pile`: releases as file packages in
+  Pile, with channels as tags. GitLab stays the default.
+- `update_url` for an app in `cram.toml`: an update address that is not on
+  `domain`. With it, a release on GitLab is the last one there: its copies ask the
+  new address. Cram refuses it until that address offers the same file.
+- `.pile/shared/release.toml`: the release as a Check for repositories in Pile.
+
 ### Changed
+
+- An app needs `domain` or `update_url`; `domain` alone was required before.
 
 - The release component's `cram:npm-publish` job runs on Node 26 instead of 24.
 

@@ -90,6 +90,29 @@ pub fn run(self_path: &Path, manifest: &Manifest, opts: &UpdateOptions) -> Resul
     Ok(())
 }
 
+/// What an installed copy would get from `base` for `reference`, checked as it
+/// checks an update: the artifact's bytes. A release that sends copies to
+/// another address asks this first, because a copy that moved to an address
+/// without an answer never gets another update.
+pub fn offered(
+    base: &str,
+    reference: &settings::Ref,
+    name: &str,
+    trusted_keys: &[String],
+) -> Result<Vec<u8>> {
+    let (bytes, signature) = fetch_update(base, reference)?;
+    let manifest = artifact::read_manifest(&mut Cursor::new(&bytes))
+        .context("it does not offer a cram app")?;
+    if manifest.name != name {
+        bail!("it offers `{}`, not `{name}`", manifest.name);
+    }
+    crate::verify::integrity(&manifest, &mut Cursor::new(&bytes))?;
+    if !trusted_keys.is_empty() {
+        crate::sign::verify(trusted_keys, &bytes, &signature.fetch()?)?;
+    }
+    Ok(bytes)
+}
+
 /// Where the signature of a fetched artifact is: next to the artifact.
 struct SignatureSource {
     url: String,

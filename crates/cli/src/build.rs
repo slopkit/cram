@@ -371,7 +371,8 @@ mod tests {
         config::App {
             name: "x".to_string(),
             version: "0.0.1".to_string(),
-            domain: "x.example".to_string(),
+            domain: Some("x.example".to_string()),
+            update_url: None,
             channels: vec!["stable".to_string()],
             devenv: devenv.map(str::to_string),
             flake: flake.map(str::to_string),
