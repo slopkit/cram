@@ -3,13 +3,17 @@
 //!
 //! A [`Target`] is where releases go. `gitlab` is production: the artifact
 //! goes to the project's generic package registry and the pointers are
-//! committed to the website project that serves the update domain. `local-dir`
+//! committed to the website project that serves the update domain. `pile` (see
+//! [`crate::pile`]) publishes to Pile, which answers installed copies itself.
+//! A last release on `gitlab` can send copies there (see
+//! [`Gitlab::check_move`]). `local-dir`
 //! mirrors that layout into a directory, which `cram dev` (or `cram serve`)
 //! serves, so the same release path can be exercised without any remote.
 
 use crate::atomic;
 use crate::build::{build_one, BuildArgs};
 use crate::config::{self, CHANNELS, POINTER_ROOT, VERSIONS};
+use crate::pile::{Pile, Token};
 use crate::{manifest_base_dir, resolve_local_path, resolve_sign_path, signing};
 use anyhow::{bail, Context, Result};
 use clap::{Args, ValueEnum};
@@ -23,6 +27,7 @@ pub const EXIT_NO_CHANNEL: i32 = 42;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum TargetKind {
     Gitlab,
+    Pile,
     LocalDir,
 }
 
@@ -41,7 +46,7 @@ impl TargetKind {
                 .collect();
             anyhow::anyhow!(
                 "unknown release target `{value}` (expected {})",
-                names.join(" or ")
+                names.join(", ")
             )
         })
     }
@@ -53,12 +58,15 @@ fn pointer_files<'a>(version: &'a str, channel: &'a str) -> [(&'static str, &'a 
 }
 
 /// What a publish or promote did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     /// The version and channel pointers now name this release.
     ChannelMoved,
     /// The artifact is published but no pointer was written (no update domain).
     NoChannel,
+    /// The channel moved, but an installed copy does not get this release, for
+    /// this reason.
+    Unseen(String),
 }
 
 pub trait Target {
@@ -265,9 +273,45 @@ pub struct Gitlab {
     pub auth: GitlabAuth,
     pub website: Option<Website>,
     pub website_optional: bool,
+    /// The address below `domain`, when cram.toml sends copies elsewhere with
+    /// `update_url`. `None` while nothing moves.
+    pub moves_from: Option<String>,
 }
 
 impl Gitlab {
+    /// A release whose copies will ask another address: the last one here. That
+    /// address has to have this very file, and a release on the channel, which
+    /// may be a later one. Otherwise every copy that updates is cut off, and
+    /// nothing published here can reach it again.
+    fn check_move(&self, channel: &str, artifact: &Path) -> Result<()> {
+        use cram_core::settings::Ref;
+        let Some(from) = &self.moves_from else {
+            return Ok(());
+        };
+        let manifest = artifact::read_manifest_from_path(artifact)?;
+        // An older release still asks here: going back to it moves nobody.
+        let Some(update) = manifest.update.filter(|update| update.base != *from) else {
+            return Ok(());
+        };
+        let (app, version, base) = (&manifest.name, &manifest.version, &update.base);
+        let there = |reference: Ref| {
+            cram_core::update::offered(base, &reference, app, &update.trusted_keys).with_context(
+                || {
+                    format!(
+                        "{app} {version} sends installed copies to {base}, and they would get \
+                         no update there. Release this file there first"
+                    )
+                },
+            )
+        };
+        if there(Ref::Version(version.clone()))? != std::fs::read(artifact)? {
+            bail!("{base} has another file as {app} {version}. Release this one there first");
+        }
+        there(Ref::Channel(channel.to_string()))?;
+        eprintln!("cram: installed copies move to {base} with {app} {version}");
+        Ok(())
+    }
+
     fn package_url(&self, app: &str, version: &str) -> String {
         format!(
             "{}/projects/{}/packages/generic/{app}/{version}/{}",
@@ -418,6 +462,7 @@ impl Gitlab {
 
 impl Target for Gitlab {
     fn publish(&self, app: &str, version: &str, channel: &str, artifact: &Path) -> Result<Outcome> {
+        self.check_move(channel, artifact)?;
         let url = self.package_url(app, version);
         let signature = signing::signature_path(artifact);
         // First, so the artifact is never there without it.
@@ -429,6 +474,16 @@ impl Target for Gitlab {
     }
 
     fn promote(&self, app: &str, version: &str, channel: &str) -> Result<Outcome> {
+        if self.moves_from.is_some() {
+            let scratch = tempfile::tempdir().context("creating a scratch directory")?;
+            let file = scratch.path().join(artifact_file_name(app));
+            let url = self.package_url(app, version);
+            self.curl(&["--output", &file.to_string_lossy(), &url])
+                .with_context(|| {
+                    format!("{app} {version} is not in the package registry ({url})")
+                })?;
+            self.check_move(channel, &file)?;
+        }
         self.move_pointers(app, version, channel)
     }
 
@@ -445,6 +500,9 @@ impl Target for Gitlab {
                 w.branch
             )),
             None => lines.push("pointers: none (no website project)".to_string()),
+        }
+        if let Some(from) = &self.moves_from {
+            lines.push(format!("moves: installed copies leave {from}"));
         }
         lines
     }
@@ -533,6 +591,16 @@ pub fn no_channel_warning(app: &str) -> String {
     )
 }
 
+/// The warning printed when installed copies do not get what was released.
+fn unseen_warning(app: &str, why: &str) -> String {
+    format!(
+        "\x1b[33;1mWARNING: {app} is published, but installed copies do not get it.\x1b[0m\n  \
+         {why}\n  \
+         They ask without a token, so the package has to be public: an admin sets that in Pile.\n  \
+         Set `website_optional = true` in cram.toml [project] if nobody should update from here."
+    )
+}
+
 // ------------------------------------------------------------------ commands
 
 #[derive(Args)]
@@ -549,7 +617,7 @@ pub(crate) struct ReleaseArgs {
     /// Channel to move. Defaults to the app's first channel.
     #[arg(long)]
     channel: Option<String>,
-    /// Release target: `gitlab` (default) or `local-dir`. Also
+    /// Release target: `gitlab` (default), `pile` or `local-dir`. Also
     /// `CRAM_RELEASE_TARGET` or `[release] target`.
     #[arg(long, value_enum)]
     target: Option<TargetKind>,
@@ -603,6 +671,7 @@ fn env_nonempty(name: &str) -> Option<String> {
 /// `cram.toml`, then `gitlab`.
 fn resolve_target(
     cfg: &config::Config,
+    app: &config::App,
     kind: Option<TargetKind>,
     dir: Option<&Path>,
     base_dir: &Path,
@@ -677,19 +746,41 @@ fn resolve_target(
                     })
                 }
             };
-            let website_optional = match env_nonempty("CRAM_WEBSITE_OPTIONAL") {
-                Some(value) => value == "true",
-                None => cfg.project.website_optional.unwrap_or(false),
-            };
             Ok(Box::new(Gitlab {
                 api_url,
                 project_id,
                 server_host,
                 auth,
                 website,
-                website_optional,
+                website_optional: website_optional(cfg),
+                moves_from: app.update_url.as_ref().and(app.domain_base()),
             }))
         }
+        TargetKind::Pile => {
+            let need = |name: &str| {
+                env_nonempty(name).with_context(|| {
+                    format!("the pile target needs ${name} (it is set in a Pile Check)")
+                })
+            };
+            let (server, org) = (need("PILE_URL")?, need("PILE_ORG")?);
+            check_name("PILE_ORG", &org)?;
+            let token = match (env_nonempty("PILE_TOKEN"), env_nonempty("PILE_TOKEN_FILE")) {
+                (Some(token), _) => Token::Value(token),
+                (None, Some(file)) => Token::File(file.into()),
+                (None, None) => bail!("the pile target needs $PILE_TOKEN or $PILE_TOKEN_FILE"),
+            };
+            let in_check = env_nonempty("PILE_RUN").is_some();
+            let repo = env_nonempty("PILE_REPO");
+            Ok(Box::new(Pile::new(&server, &org, repo, token, in_check)?))
+        }
+    }
+}
+
+/// Nobody updates this app, so a release that no copy sees is no warning.
+fn website_optional(cfg: &config::Config) -> bool {
+    match env_nonempty("CRAM_WEBSITE_OPTIONAL") {
+        Some(value) => value == "true",
+        None => cfg.project.website_optional.unwrap_or(false),
     }
 }
 
@@ -715,12 +806,15 @@ fn root_prefix(root: &str) -> String {
     }
 }
 
-fn finish(outcome: Outcome, app: &str) -> Result<()> {
-    if outcome == Outcome::NoChannel {
-        eprintln!("{}", no_channel_warning(app));
-        std::process::exit(EXIT_NO_CHANNEL);
-    }
-    Ok(())
+fn finish(outcome: Outcome, app: &str, cfg: &config::Config) {
+    let warning = match outcome {
+        Outcome::ChannelMoved => return,
+        Outcome::NoChannel => no_channel_warning(app),
+        Outcome::Unseen(_) if website_optional(cfg) => return,
+        Outcome::Unseen(why) => unseen_warning(app, &why),
+    };
+    eprintln!("{warning}");
+    std::process::exit(EXIT_NO_CHANNEL);
 }
 
 /// Installed apps check updates against the keys they know. A release they
@@ -771,7 +865,7 @@ pub(crate) fn release_cmd(args: ReleaseArgs) -> Result<()> {
     check_name("version", &version)?;
     check_name("channel", &channel)?;
 
-    let target = resolve_target(&cfg, args.target, args.dir.as_deref(), &base_dir)?;
+    let target = resolve_target(&cfg, app, args.target, args.dir.as_deref(), &base_dir)?;
     if args.dry_run {
         eprintln!(
             "cram: would release {} {version} to channel {channel}",
@@ -839,7 +933,8 @@ pub(crate) fn release_cmd(args: ReleaseArgs) -> Result<()> {
         .with_context(|| format!("{} cannot be released", artifact_path.display()))?;
     let outcome = target.publish(&app.name, &version, &channel, &artifact_path)?;
     eprintln!("cram: released {} {version} (channel {channel})", app.name);
-    finish(outcome, &app.name)
+    finish(outcome, &app.name, &cfg);
+    Ok(())
 }
 
 pub(crate) fn promote_cmd(args: PromoteArgs) -> Result<()> {
@@ -852,13 +947,14 @@ pub(crate) fn promote_cmd(args: PromoteArgs) -> Result<()> {
         .unwrap_or_else(|| app.release_channel().to_string());
     check_name("version", &args.version)?;
     check_name("channel", &channel)?;
-    let target = resolve_target(&cfg, args.target, args.dir.as_deref(), &base_dir)?;
+    let target = resolve_target(&cfg, app, args.target, args.dir.as_deref(), &base_dir)?;
     let outcome = target.promote(&app.name, &args.version, &channel)?;
     eprintln!(
         "cram: {} {} is now on channel {channel}",
         app.name, args.version
     );
-    finish(outcome, &app.name)
+    finish(outcome, &app.name, &cfg);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -922,7 +1018,7 @@ mod tests {
 
         let err = TargetKind::parse("ftp").unwrap_err().to_string();
         assert!(
-            err.contains("unknown release target `ftp` (expected `gitlab` or `local-dir`)"),
+            err.contains("unknown release target `ftp` (expected `gitlab`, `pile`, `local-dir`)"),
             "{err}"
         );
     }
@@ -977,6 +1073,7 @@ mod tests {
             auth: GitlabAuth::Job("t".into()),
             website: None,
             website_optional: false,
+            moves_from: None,
         };
         assert_eq!(
             g.package_url("pot", "0.5.0"),

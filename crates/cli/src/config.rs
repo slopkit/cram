@@ -37,7 +37,7 @@ pub struct Project {
 /// environment (`CRAM_RELEASE_TARGET`, `CRAM_RELEASE_DIR`, `CRAM_RELEASE_URL`).
 #[derive(Debug, Default, Deserialize)]
 pub struct Release {
-    /// `gitlab` (the default) or `local-dir`.
+    /// `gitlab` (the default), `pile` or `local-dir`.
     pub target: Option<String>,
     /// `local-dir`: the directory that mirrors an update domain's web root.
     pub dir: Option<String>,
@@ -51,7 +51,12 @@ pub struct Release {
 pub struct App {
     pub name: String,
     pub version: String,
-    pub domain: String,
+    /// Host of the update address, when it is a website of its own.
+    pub domain: Option<String>,
+    /// The whole update address, when it is not on `domain`: a package in Pile
+    /// answers at `<server>/pkg/<org>/files/<app>/.well-known/cram`. Set beside
+    /// `domain`, it is where installed copies go with the next release.
+    pub update_url: Option<String>,
     pub channels: Vec<String>,
     #[serde(default)]
     pub devenv: Option<String>,
@@ -84,12 +89,21 @@ pub const CHANNELS: &str = "channels";
 pub const VERSIONS: &str = "versions";
 
 impl App {
+    /// The address a build looks for updates at.
     pub fn update_base(&self) -> String {
-        format!(
-            "https://{}/{POINTER_ROOT}",
-            self.domain.trim_end_matches('/')
-        )
+        match &self.update_url {
+            Some(url) => url.trim_end_matches('/').to_string(),
+            None => self.domain_base().unwrap_or_default(),
+        }
     }
+
+    /// The address below `domain`, which copies built before `update_url` was
+    /// set still ask.
+    pub fn domain_base(&self) -> Option<String> {
+        let domain = self.domain.as_deref()?.trim_end_matches('/');
+        Some(format!("https://{domain}/{POINTER_ROOT}"))
+    }
+
     pub fn release_channel(&self) -> &str {
         &self.channels[0]
     }
@@ -138,6 +152,17 @@ impl App {
                 "app `{}`: exactly one of `devenv` or `flake` is required",
                 self.name
             )),
+        }
+        match (&self.domain, &self.update_url) {
+            (None, None) => errors.push(format!(
+                "app `{}`: set `domain` or `update_url`, where installed copies look for updates",
+                self.name
+            )),
+            (_, Some(url)) if !cram_core::http::is_http(url) => errors.push(format!(
+                "app `{}`: update_url `{url}` must begin with https://",
+                self.name
+            )),
+            _ => {}
         }
         if self.version_files.iter().any(|f| f.trim().is_empty()) {
             errors.push(format!("app `{}`: empty `version_files` entry", self.name));
@@ -215,6 +240,41 @@ bin = "bin/rig-runtime"
             "https://rig-runtime.slopkit.dev/.well-known/cram"
         );
         assert_eq!(cfg.apps[0].release_channel(), "stable");
+    }
+
+    #[test]
+    fn update_url_replaces_the_domain_and_one_of_them_is_needed() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("cram.toml");
+        let new = "https://pile.example/pkg/acme/files/rig-runtime/.well-known/cram";
+        let domain = "domain = \"rig-runtime.slopkit.dev\"";
+
+        let both = SAMPLE.replace(domain, &format!("{domain}\nupdate_url = \"{new}/\""));
+        std::fs::write(&p, both).unwrap();
+        let app = &load(&p).unwrap().apps[0];
+        assert_eq!(app.update_base(), new);
+        assert_eq!(
+            app.domain_base().unwrap(),
+            "https://rig-runtime.slopkit.dev/.well-known/cram"
+        );
+
+        std::fs::write(
+            &p,
+            SAMPLE.replace(domain, &format!("update_url = \"{new}\"")),
+        )
+        .unwrap();
+        let app = &load(&p).unwrap().apps[0];
+        assert_eq!(app.update_base(), new);
+        assert_eq!(app.domain_base(), None);
+
+        for (line, why) in [
+            ("", "domain"),
+            ("update_url = \"pile.example\"", "https://"),
+        ] {
+            std::fs::write(&p, SAMPLE.replace(domain, line)).unwrap();
+            let err = load(&p).unwrap_err().to_string();
+            assert!(err.contains(why), "{err}");
+        }
     }
 
     #[test]
