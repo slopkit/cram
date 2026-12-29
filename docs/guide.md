@@ -348,7 +348,7 @@ $ cram promote --app hunt --version 0.5.0 --channel beta --target pile
 from = "cram"
 version = "0.3.0"
 file = "release"
-with = { app = "hunt", version = "0.3.0", tags = "v*" }
+with = { app = "hunt", tags = "v*" }
 ```
 
 ```toml
@@ -357,14 +357,13 @@ with = { app = "hunt", version = "0.3.0", tags = "v*" }
 protected = ["v*"]
 ```
 
-`version` is there twice because a shared Check does not know its own: once for
-the file, once for the tool it builds. The Check runs on the tag, compares it with
-every `version_files` entry, builds, signs with the secret `CRAM_RELEASE_KEY` of
-the profile `production` (`sign_key` names another one) and releases. Declare the
-secret in `secretspec.toml`; its value is the key itself, not a file. Make the tag
-in Pile, on a commit of `main`: `pile repo tag v0.5.0`. Pushing a protected tag
-with git is refused. There is no `cram:bump`: run `cram bump` in a Thread and
-land it.
+`version` is the tag of cram for both, the file and the tool it builds. The Check
+runs on the tag, compares it with every `version_files` entry, builds, signs with
+the secret `CRAM_RELEASE_KEY` of the profile `production` (`sign_key` names
+another one) and releases. Declare the secret in `secretspec.toml`; its value is
+the key itself, not a file. Make the tag in Pile, on a commit of `main`: `pile
+repo tag v0.5.0`. Pushing a protected tag with git is refused. There is no
+`cram:bump`: run `cram bump` in a Thread and land it.
 
 #### Moving an app from its domain to Pile
 
