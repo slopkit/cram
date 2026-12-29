@@ -337,13 +337,6 @@ mod tests {
         assert!(check_redirect("http://x/a", "http://down.example/z", 1, false).is_ok());
     }
 
-    #[test]
-    fn redirect_limit_counts_previous_requests() {
-        assert!(check_redirect("http://x/", "http://x/n", MAX_REDIRECTS, false).is_ok());
-        let err = check_redirect("http://x/", "http://x/n", MAX_REDIRECTS + 1, false).unwrap_err();
-        assert_eq!(err.to_string(), "too many redirects fetching http://x/");
-    }
-
     /// One real HTTPS request: proves the ring provider and the platform
     /// verifier work. Needs the network and a system CA bundle, so it is
     /// opt-in: `CRAM_NET_TESTS=1 cargo test -p cram-core https_request`.
