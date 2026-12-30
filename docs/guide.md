@@ -335,7 +335,7 @@ update_url = "https://pile.example.com/pkg/acme/files/hunt/.well-known/cram"
 the place of `domain`.
 
 The target reads `PILE_URL`, `PILE_ORG` and `PILE_TOKEN` (or a file named by
-`PILE_TOKEN_FILE`), which every Pile Check has. By hand, use a token that was made
+`PILE_TOKEN_FILE`), which every step in Pile has. By hand, use a token that was made
 with `release`, and set `PILE_REPO` to the repository for the first release. The
 token is only sent to `PILE_URL`, and without HTTPS only to this computer or
 inside of a Check.
@@ -352,15 +352,20 @@ $ cram promote --app hunt --version 0.5.0 --channel beta --target pile
   may release. Pile refuses another file under a version that is out.
 - Every upload is tried again when the server is away, for up to a minute.
 
-**As a Check.** Cram shares the release in `.pile/shared/release.toml`:
+**In a Workflow.** Pile's Workflows are written for
+[Crank](https://code.slopkit.dev/slopkit/crank), and [crank/](../crank) has the
+release as a step, published as `@slopkit/cram`:
 
-```toml
-# .pile/checks.toml
-[use.cram]
-from = "cram"
-version = "0.3.0"
-file = "release"
-with = { app = "hunt", tags = "v*" }
+```ts
+// .pile/main.ts
+import { on } from "@slopkit/crank";
+import { tag } from "@slopkit/crank/pile";
+import { release } from "@slopkit/cram";
+import { secrets } from "./org.ts";
+
+export const publish = on(tag("v*")).step({
+  release: release({ app: "hunt", url: "https://hunt.slopkit.dev", cram: "0.3.0" }, { use: { key: secrets.CRAM_RELEASE_KEY } }),
+});
 ```
 
 ```toml
@@ -369,13 +374,14 @@ with = { app = "hunt", tags = "v*" }
 protected = ["v*"]
 ```
 
-`version` is the tag of cram for both, the file and the tool it builds. The Check
-runs on the tag, compares it with every `version_files` entry, builds, signs with
-the secret `CRAM_RELEASE_KEY` of the profile `production` (`sign_key` names
-another one) and releases. Declare the secret in `secretspec.toml`; its value is
-the key itself, not a file. Make the tag in Pile, on a commit of `main`: `pile
-repo tag v0.5.0`. Pushing a protected tag with git is refused. There is no
-`cram:bump`: run `cram bump` in a Thread and land it.
+`cram` is the tag of cram that builds the app. The step runs on the tag, compares
+it with every `version_files` entry, builds, signs with `key` and releases. It
+needs a Machine that builds with Nix, and the repository `cram` in the same
+Organisation. Declare the secret in `secretspec.toml` for the profile
+`production`; its value is the key itself, an SSH private key or an armored gpg
+secret key without a passphrase, not a file. Make the tag in Pile, on a commit of
+`main`: `pile repo tag v0.5.0`. Pushing a protected tag with git is refused. There
+is no `cram:bump`: run `cram bump` in a Thread and land it.
 
 #### Moving an app from its domain to Pile
 

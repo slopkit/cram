@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# The release of a cram app as a Pile Check (.pile/shared/release.toml): build
-# the app on a release tag, publish it as a file package of this repository and
+# The release of a cram app as a step in Pile (crank/mod.ts): build the app on a
+# release tag, publish it as a file package of this repository and
 # move the channel, which is a tag on that package.
 #
 # The tool and the signing are those of the GitLab jobs. Only what a job there
 # reads from CI_* comes from PILE_* here.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-: "${CRAM_APP:?}" "${CRAM_CONFIG:?}" "${CRAM_CI_CHANNEL:?}" "${PILE_BRANCH:?runs in a Pile Check}"
+: "${CRAM_APP:?}" "${CRAM_CONFIG:?}" "${CRAM_CI_CHANNEL:?}" "${PILE_BRANCH:?runs in Pile}"
 
 # Without a protected tag there are no secrets, and Pile takes no release.
 if [ "${PILE_PROTECTED:-}" != true ]; then
@@ -32,7 +32,7 @@ if [ -n "${CRAM_SIGN_KEY_VAR:-}" ]; then
     exit 1
   fi
   # Pile gives a secret's value, sign-key.sh wants a file. /tmp is this
-  # Check's own and goes with it.
+  # step's own and goes with it.
   key_file="$(mktemp)"
   printf '%s\n' "$key" > "$key_file"
   # shellcheck source=sign-key.sh
