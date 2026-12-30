@@ -22,7 +22,11 @@ serde_json = "1"
 clap = { version = "4", features = ["derive", "env"] }
 sha2 = "0.10"
 hex = "0.4"
-zstd = "0.13"
+# Without the defaults: `legacy` compiles decoders for the zstd formats older
+# than 0.8 (2016), 126,976 bytes of the launcher. The packer has always written
+# with the current library, so no artifact holds such a frame. The other two
+# defaults (`arrays`, `zdict_builder`) are APIs nothing here calls.
+zstd = { version = "0.13", default-features = false }
 nix-nar = "0.6"
 # 0.42 is the first rusqlite on libsqlite3-sys 0.39+, whose bundled SQLite
 # 3.54.1 fixes RUSTSEC-2026-0459. Defaults would add hashlink/foldhash (Zlib,

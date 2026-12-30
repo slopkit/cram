@@ -300,6 +300,19 @@ mod tests {
         assert!(!is_registered(&db, "/nix/store/aaa-a", &a.nar_hash).unwrap());
     }
 
+    /// `.cargo/config.toml` builds SQLite without the parts the store never
+    /// uses. A build that lost those flags works the same and is 430 KB
+    /// larger, so only this notices.
+    #[test]
+    fn sqlite_is_built_without_what_the_store_never_uses() {
+        let conn = Connection::open_in_memory().unwrap();
+        let json = conn.query_row("select json('1')", [], |r| r.get::<_, String>(0));
+        let fts5 = conn.execute_batch("create virtual table t using fts5(x)");
+
+        assert!(json.is_err(), "SQLITE_OMIT_JSON is not in effect");
+        assert!(fts5.is_err(), "SQLITE_ENABLE_FTS5 is still in effect");
+    }
+
     #[test]
     fn register_is_idempotent() {
         let dir = tempfile::tempdir().unwrap();

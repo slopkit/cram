@@ -545,7 +545,7 @@ the tracked ref beneath that base, fetching `<base>/channels/<name>` or
 `<base>/versions/<version>`. When the response is not itself an artifact, its
 trimmed body is treated as a one-line URL pointer to the real artifact and
 followed once. The runtime speaks HTTPS itself (reqwest on rustls); there is
-no `curl` dependency, and the static runtime is ~4.2 MB. It trusts the host's
+no `curl` dependency, and the static runtime is ~3.8 MB. It trusts the host's
 CA store, not a bundled one: on Linux that is the system CA bundle
 (`ca-certificates`, or `SSL_CERT_FILE`/`SSL_CERT_DIR`), which every desktop
 distribution ships. On a host without one, `update` fails with "No CA

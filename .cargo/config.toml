@@ -2,3 +2,51 @@
 # spawn inherit this.
 [env]
 DO_NOT_TRACK = "1"
+
+# The bundled SQLite, built without what the store database never uses
+# (crates/core/src/db.rs and gc.rs hold every statement: tables, indexes, one
+# trigger, foreign keys, upsert, joins, `pragma foreign_keys`). libsqlite3-sys
+# compiles in full-text search, R-tree, JSON and more by default, and SQLite
+# registers them at start, so the linker keeps them: 1.0 MB of the 4.4 MB
+# launcher that leads every artifact. These flags cut 430 KB of that.
+#
+# `-U` takes back a libsqlite3-sys default:
+#   FTS3, FTS5, RTREE, DBSTAT_VTAB  virtual tables; the store has none
+#   STAT4                           finer `analyze` statistics; never analyzed
+#   SOUNDEX                         the soundex() SQL function
+#   COLUMN_METADATA                 C API for column origins; rusqlite's
+#                                   `column_metadata` feature is off
+# `-DSQLITE_OMIT_*` leaves out code SQLite has by default:
+#   LOAD_EXTENSION                  loading shared objects into the launcher
+#   JSON                            json functions
+#   EXPLAIN, INTEGRITY_CHECK, COMPILEOPTION_DIAGS, INTROSPECTION_PRAGMAS
+#                                   statements and pragmas for a debugger
+#   SHARED_CACHE                    one cache for several connections, off
+#                                   unless asked for; WAL and file locking
+#                                   are not touched
+#   UTF16                           UTF-16 API and databases; the store is UTF-8
+#   DESERIALIZE, AUTHORIZATION, TRACE, PROGRESS_CALLBACK, GET_TABLE, DECLTYPE,
+#   DEPRECATED                      C API that rusqlite reaches only through
+#                                   features this workspace leaves off
+# `SQLITE_UNTESTABLE` drops SQLite's own test hooks.
+#
+# Thread safety, WAL, locking and the file format are as before: a store
+# written by an older launcher opens unchanged. Options that change the SQL
+# grammar (views, triggers, alter table, window functions, virtual tables as
+# a whole) stay: they need SQLite's canonical sources, not the amalgamation.
+#
+# It is here and not in flake.nix so that `cargo test` runs the same SQLite as
+# the release build; the flake's source includes this file. A test in db.rs
+# fails when the flags are lost. If a new SQLite stops compiling with one of
+# them, remove that one.
+LIBSQLITE3_FLAGS = """\
+  -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 \
+  -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 \
+  -USQLITE_SOUNDEX -USQLITE_ENABLE_COLUMN_METADATA \
+  -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_JSON -DSQLITE_OMIT_EXPLAIN \
+  -DSQLITE_OMIT_INTEGRITY_CHECK -DSQLITE_OMIT_COMPILEOPTION_DIAGS \
+  -DSQLITE_OMIT_INTROSPECTION_PRAGMAS -DSQLITE_OMIT_SHARED_CACHE \
+  -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_AUTHORIZATION \
+  -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_GET_TABLE \
+  -DSQLITE_OMIT_DECLTYPE -DSQLITE_OMIT_DEPRECATED -DSQLITE_UNTESTABLE\
+"""
