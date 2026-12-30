@@ -32,6 +32,7 @@ in
     pkgs.cargo-zigbuild
     pkgs.gnutar
     pkgs.openssh # ssh-keygen signs artifacts
+    pkgs.perl # the release scripts read web pages with it
   ]
   ++ lib.optional (mbx != null) mbx;
 
