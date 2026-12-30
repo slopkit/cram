@@ -3,12 +3,11 @@
 
 use anyhow::{bail, Context, Result};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 #[derive(Debug, Clone)]
 pub struct DevenvEnvironment {
-    pub project: PathBuf,
     /// Store path of the realized devenv profile (`DEVENV_PROFILE`).
     pub profile: String,
     /// App environment from `devenv info`, minus devenv plumbing and
@@ -43,11 +42,7 @@ pub fn resolve(project: &Path) -> Result<DevenvEnvironment> {
     if !Path::new(&profile).exists() {
         bail!("devenv profile {profile} was not created");
     }
-    Ok(DevenvEnvironment {
-        project: project.to_path_buf(),
-        profile,
-        env,
-    })
+    Ok(DevenvEnvironment { profile, env })
 }
 
 fn query_info(project: &Path) -> Result<String> {

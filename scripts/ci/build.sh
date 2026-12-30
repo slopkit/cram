@@ -7,7 +7,6 @@ nixb() { nix --extra-experimental-features 'nix-command flakes' "$@"; }
 
 suite="$(nixb build .#default --no-link --print-out-paths)"
 echo "suite: $suite"
-export suite
 
 # The shell runner has no tar/sha256sum on PATH.
 nixb shell nixpkgs#coreutils nixpkgs#gnutar -c bash scripts/ci/pack-dist.sh "$suite"

@@ -175,7 +175,7 @@ impl LocalDir {
 impl LocalDir {
     /// `release.json` at the web root describes the latest release published
     /// here: enough for an installer script to pin the artifact and check its
-    /// hash. `artifact` is relative to `artifacts/`.
+    /// hash.
     fn write_release_json(
         &self,
         app: &str,
@@ -676,7 +676,6 @@ fn resolve_target(
     dir: Option<&Path>,
     base_dir: &Path,
 ) -> Result<Box<dyn Target>> {
-    use {Gitlab, GitlabAuth, LocalDir, TargetKind, Website};
     let kind = match kind {
         Some(kind) => kind,
         None => match env_nonempty("CRAM_RELEASE_TARGET").or_else(|| cfg.release.target.clone()) {

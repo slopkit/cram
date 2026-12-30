@@ -204,9 +204,6 @@ pub fn rewrite_version(text: &str, path: &Path, app: &str, new_version: &str) ->
         bail!("app `{app}`: missing `version`");
     }
     table["version"] = toml_edit::value(new_version);
-    if table.get("version").and_then(|v| v.as_str()) != Some(new_version) {
-        bail!("failed to update `version` for app `{app}`");
-    }
     Ok(doc.to_string())
 }
 

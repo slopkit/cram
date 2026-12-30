@@ -2,9 +2,11 @@
 //! registration. Runs in its own process so the `CRAM_DATA_HOME` override
 //! cannot race with other tests.
 
+mod common;
+
+use common::zip_with;
 use cram_core::{manifest::PayloadEntry, store};
 use sha2::{Digest, Sha256};
-use std::io::Write;
 
 fn nar_sri(nar: &[u8]) -> String {
     use base64::Engine as _;
@@ -19,20 +21,6 @@ fn encode_nar(dir: &std::path::Path) -> Vec<u8> {
     let mut nar = Vec::new();
     std::io::copy(&mut encoder, &mut nar).unwrap();
     nar
-}
-
-fn zip_with(member: &str, compressed: &[u8]) -> Vec<u8> {
-    let cursor = std::io::Cursor::new(Vec::new());
-    let mut writer = zip::ZipWriter::new(cursor);
-    writer
-        .start_file(
-            member,
-            zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored),
-        )
-        .unwrap();
-    writer.write_all(compressed).unwrap();
-    writer.finish().unwrap().into_inner()
 }
 
 #[test]

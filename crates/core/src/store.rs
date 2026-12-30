@@ -13,15 +13,11 @@ use std::path::{Path, PathBuf};
 
 /// `$CRAM_DATA_HOME`, then `$XDG_DATA_HOME`, then `$HOME/.local/share`.
 pub fn data_home() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("CRAM_DATA_HOME") {
-        if !dir.is_empty() {
-            return Ok(PathBuf::from(dir));
-        }
+    if let Some(dir) = std::env::var_os("CRAM_DATA_HOME").filter(|d| !d.is_empty()) {
+        return Ok(PathBuf::from(dir));
     }
-    if let Some(dir) = std::env::var_os("XDG_DATA_HOME") {
-        if !dir.is_empty() {
-            return Ok(PathBuf::from(dir));
-        }
+    if let Some(dir) = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()) {
+        return Ok(PathBuf::from(dir));
     }
     let home = std::env::var_os("HOME").context("HOME is not set")?;
     Ok(PathBuf::from(home).join(".local/share"))

@@ -83,17 +83,13 @@ pub fn load_from(home: &Path, app: &str) -> Result<Settings> {
         Settings::default()
     };
 
-    if let Ok(channel) = std::env::var("CRAM_CHANNEL") {
-        if !channel.is_empty() {
-            settings.channel = Some(channel);
-            settings.version = None;
-        }
+    if let Some(channel) = std::env::var("CRAM_CHANNEL").ok().filter(|v| !v.is_empty()) {
+        settings.channel = Some(channel);
+        settings.version = None;
     }
-    if let Ok(version) = std::env::var("CRAM_VERSION") {
-        if !version.is_empty() {
-            settings.version = Some(version);
-            settings.channel = None;
-        }
+    if let Some(version) = std::env::var("CRAM_VERSION").ok().filter(|v| !v.is_empty()) {
+        settings.version = Some(version);
+        settings.channel = None;
     }
 
     Ok(settings)
