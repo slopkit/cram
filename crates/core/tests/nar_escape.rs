@@ -5,9 +5,11 @@
 //! process-wide, like `extract.rs`; a second function in that binary would race
 //! on the variable.
 
+mod common;
+
+use common::zip_with;
 use cram_core::{manifest::PayloadEntry, store};
 use sha2::{Digest, Sha256};
-use std::io::Write;
 use std::path::Path;
 
 fn nar_sri(nar: &[u8]) -> String {
@@ -68,20 +70,6 @@ fn symlink_escape_nar(outside: &Path) -> Vec<u8> {
 
     put_str(&mut nar, b")");
     nar
-}
-
-fn zip_with(member: &str, compressed: &[u8]) -> Vec<u8> {
-    let cursor = std::io::Cursor::new(Vec::new());
-    let mut writer = zip::ZipWriter::new(cursor);
-    writer
-        .start_file(
-            member,
-            zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored),
-        )
-        .unwrap();
-    writer.write_all(compressed).unwrap();
-    writer.finish().unwrap().into_inner()
 }
 
 fn dir_entries(dir: &Path) -> Vec<String> {

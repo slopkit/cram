@@ -4,9 +4,11 @@
 //! Runs in its own test binary because `store::extract` reads
 //! `CRAM_DATA_HOME` process-wide, like `extract.rs`.
 
+mod common;
+
+use common::zip_with;
 use cram_core::{db, manifest::PayloadEntry, store};
 use sha2::{Digest, Sha256};
-use std::io::Write;
 use std::path::Path;
 
 fn nar_sri(nar: &[u8]) -> String {
@@ -22,20 +24,6 @@ fn encode_nar(dir: &Path) -> Vec<u8> {
     let mut nar = Vec::new();
     std::io::copy(&mut encoder, &mut nar).unwrap();
     nar
-}
-
-fn zip_with(member: &str, compressed: &[u8]) -> Vec<u8> {
-    let cursor = std::io::Cursor::new(Vec::new());
-    let mut writer = zip::ZipWriter::new(cursor);
-    writer
-        .start_file(
-            member,
-            zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored),
-        )
-        .unwrap();
-    writer.write_all(compressed).unwrap();
-    writer.finish().unwrap().into_inner()
 }
 
 #[test]
