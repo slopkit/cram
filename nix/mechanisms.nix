@@ -23,7 +23,8 @@ let
     };
   };
 
-  prootStatic = pkgs.runCommand "proot-static" { } (
+  # runCommandCC, for `$STRIP`.
+  prootStatic = pkgs.runCommandCC "proot-static" { } (
     if system == "x86_64-linux" then
       ''
         mkdir -p $out/bin
@@ -33,7 +34,10 @@ let
             sha256 = "sha256:db185300a9daabbce86aca7632d8c7fdc4249f6f153171954013b70c5f491ec0";
           }
         } $out/bin/proot
-        chmod +x $out/bin/proot
+        chmod +wx $out/bin/proot
+        # Upstream ships the binary with its symbols and debug info:
+        # 1,841,504 B, 1,111,760 B without them.
+        $STRIP --strip-all $out/bin/proot
       ''
     else
       ''
@@ -48,7 +52,11 @@ let
       ''
   );
 
-  bwrap = pkgs.pkgsStatic.bubblewrap;
+  # The default fixup strips debug info only; without the symbol table the
+  # binary is 239,728 B instead of 275,912 B.
+  bwrap = pkgs.pkgsStatic.bubblewrap.overrideAttrs (_: {
+    stripAllList = [ "bin" ];
+  });
 in
 {
   inherit bwrap;

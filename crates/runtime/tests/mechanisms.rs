@@ -56,7 +56,7 @@ fn artifact_bytes(manifest: &Manifest, with_mechanisms: bool) -> Vec<u8> {
         .write_all(&manifest.to_json_bytes_pretty().unwrap())
         .unwrap();
     if with_mechanisms {
-        for member in [artifact::BWRAP_MEMBER, artifact::PROOT_MEMBER] {
+        for member in [artifact::BWRAP.raw_member, artifact::PROOT.raw_member] {
             writer.start_file(member, stored).unwrap();
             writer.write_all(b"#!/bin/sh\nexit 1\n").unwrap();
         }
