@@ -4,9 +4,6 @@
 [input.app]
 about = "App name in cram.toml"
 
-[input.version]
-about = "Tag of cram to build the tool from. Name the same one as `version` in [use]"
-
 [input.cram]
 about = "Path of cram's repository in this Organisation"
 default = "cram"
@@ -42,6 +39,6 @@ cancel_outdated = false
 env = { CRAM_APP = "{{input.app}}", CRAM_CONFIG = "{{input.config}}", CRAM_CI_CHANNEL = "{{input.channel}}", CRAM_SIGN_KEY_VAR = "{{input.sign_key}}" }
 run = '''
 export CRAM_SRC="$(mktemp -d)/cram"
-git -c advice.detachedHead=false clone --quiet --depth 1 --branch "{{input.version}}" "$PILE_URL/$PILE_ORG/{{input.cram}}.git" "$CRAM_SRC"
+git -c advice.detachedHead=false clone --quiet --depth 1 --branch "{{use.version}}" "$PILE_URL/$PILE_ORG/{{input.cram}}.git" "$CRAM_SRC"
 bash "$CRAM_SRC/templates/release/scripts/pile-release.sh"
 '''
