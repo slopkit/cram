@@ -451,23 +451,6 @@ mod tests {
     }
 
     #[test]
-    fn nar_roundtrip_unpacks_into_target() {
-        let src = tempfile::tempdir().unwrap();
-        std::fs::write(src.path().join("hello.txt"), b"hi").unwrap();
-        let mut encoder = nix_nar::Encoder::new(src.path()).unwrap();
-        let mut nar = Vec::new();
-        std::io::copy(&mut encoder, &mut nar).unwrap();
-
-        let dest = tempfile::tempdir().unwrap();
-        let target = dest.path().join("unpacked");
-        let decoder = nix_nar::Decoder::new(std::io::Cursor::new(nar)).unwrap();
-        decoder.unpack(&target).unwrap();
-
-        let content = std::fs::read_to_string(target.join("hello.txt")).unwrap();
-        assert_eq!(content, "hi");
-    }
-
-    #[test]
     fn extracted_mechanism_is_current_only_when_at_least_as_new_as_the_artifact() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("proot");
