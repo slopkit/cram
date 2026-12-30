@@ -20,6 +20,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - An app needs `domain` or `update_url`; `domain` alone was required before.
 
+- `cram build` leaves `bwrap` and `proot` out of the artifact of a `relocatable`
+  app without a process manager, which never starts them. The artifact is
+  2,117,628 bytes smaller (cram itself: 9,279,896 to 7,162,268). The launcher
+  of such an app no longer looks for them or extracts them to
+  `$XDG_DATA_HOME/cram/bin`.
+
 - The release component's `cram:npm-publish` job runs on Node 26 instead of 24.
 
 ## [0.2.0] - 2026-12-27
