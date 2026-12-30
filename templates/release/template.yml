@@ -36,6 +36,15 @@ spec:
         "true" when this app deliberately has no update domain. Leave "false"
         otherwise: an empty website_project then ends the release job with exit
         code 42 (a warning), because the artifact is published but no channel moved
+    website_url:
+      default: ""
+      description: >-
+        The product's website, whose pages `cram:website-version` compares with
+        the released version; several are separated by spaces. Empty uses
+        `domain` from cram.toml when there is a website_project
+    website_name:
+      default: ""
+      description: The name the website gives the product (empty = `app`)
     push_token:
       default: ""
       description: Name of the CI variable with write access to this project (for bump)
@@ -140,6 +149,27 @@ cram:release:
     when: always
     reports:
       dotenv: cram-release.env
+
+# Orange when a page of the product's website still names an older version than
+# this release, with the pages in the log. It never stops a release: a page that
+# names the new version can only go live after it. Once it has, run the job
+# again to turn it green.
+cram:website-version:
+  extends: .cram:job
+  needs: [cram:release]
+  allow_failure: true
+  variables:
+    CRAM_WEBSITE_URL: "$[[ inputs.website_url ]]"
+    CRAM_WEBSITE_NAME: "$[[ inputs.website_name ]]"
+  rules:
+    - if: $CRAM_WEBSITE_PROJECT == "" && $CRAM_WEBSITE_URL == ""
+      when: never
+    - if: $CI_COMMIT_TAG
+  script:
+    # Unquoted: one argument for each address in website_url.
+    - >-
+      nix --extra-experimental-features 'nix-command flakes' shell --inputs-from "$CRAM_SRC" nixpkgs#perl -c
+      bash "$CRAM_SCRIPTS/website-version.sh" "${CRAM_WEBSITE_NAME:-$CRAM_APP}" "$CI_COMMIT_TAG" $CRAM_WEBSITE_URL
 
 cram:promote:
   extends: .cram:job

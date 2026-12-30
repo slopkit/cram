@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows [Kee
   `domain`. With it, a release on GitLab is the last one there: its copies ask the
   new address. Cram refuses it until that address offers the same file.
 - `.pile/shared/release.toml`: the release as a Check for repositories in Pile.
+- The release component's `cram:website-version` job turns orange when the app's
+  website still names an older version than the one released. The inputs
+  `website_url` and `website_name` point it at a site that is not on `domain`.
 
 ### Changed
 

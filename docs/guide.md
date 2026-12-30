@@ -294,6 +294,18 @@ Optional jobs, off by default:
 - `cram:npm-publish` publishes the package in `npm_package` to the project's
   npm registry, installing it first when it has a `package-lock.json`. A
   version that is already published is skipped, so a re-run tag passes.
+- `cram:website-version` runs after every release with a `website_project`. It
+  reads the pages in the website's sitemap and turns orange when one still names
+  an older version of the app, with the pages in its log. It does not stop the
+  release: a page can name the new version only once the release is out. Update
+  the site, then run the job again. It reads `https://<domain>`; for a website
+  elsewhere, or a second one, set `website_url`, and `website_name` when the site
+  calls the app something else:
+
+  ```yaml
+      website_url: https://hunt.example.com https://docs.example.com
+      website_name: Hunt
+  ```
 - `git_job_token` lets the build fetch flake inputs from private projects on
   the same GitLab.
 
