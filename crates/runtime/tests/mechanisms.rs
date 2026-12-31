@@ -146,6 +146,7 @@ fn usable(mechanism: &str) -> bool {
         "bwrap" => &["--dev-bind", "/", "/", "/bin/sh", "-c", "true"],
         _ => &["-r", "/", "/bin/sh", "-c", "true"],
     };
+    let _guard = spawn_guard();
     Command::new(mechanism)
         .args(args)
         .status()
