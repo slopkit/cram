@@ -6,7 +6,9 @@
 #     ssh-agent, so one gpg key can sign apps and, say, an apt repository.
 # Everything lives in a private directory that is removed on exit.
 _cram_key_dir="$(mktemp -d /tmp/cram-key.XXXXXX)" # short: a socket goes in it
-_cram_gpg() { nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#gnupg -c "$@"; }
+# gpg from cram's own lock: the newest nixpkgs takes a question to GitHub, which
+# refuses it when the runner's address has asked too often.
+_cram_gpg() { nix --extra-experimental-features 'nix-command flakes' shell --inputs-from "${CRAM_SRC:?}" nixpkgs#gnupg -c "$@"; }
 _cram_key_cleanup() {
   if [ -e "$_cram_key_dir/gpg-agent.conf" ]; then
     _cram_gpg gpgconf --homedir "$_cram_key_dir" --kill gpg-agent || true
