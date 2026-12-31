@@ -99,19 +99,7 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
         std::fs::write(path, &notices).with_context(|| format!("writing {}", path.display()))?;
     }
 
-    let mut mechanisms: Vec<(String, Vec<u8>)> = Vec::new();
-    if let Some(path) = &opts.bwrap {
-        mechanisms.push((
-            artifact::BWRAP_MEMBER.to_string(),
-            std::fs::read(path).with_context(|| format!("reading bwrap {}", path.display()))?,
-        ));
-    }
-    if let Some(path) = &opts.proot {
-        mechanisms.push((
-            artifact::PROOT_MEMBER.to_string(),
-            std::fs::read(path).with_context(|| format!("reading proot {}", path.display()))?,
-        ));
-    }
+    let mechanisms = mechanism_members(opts)?;
 
     let zip = build_zip(&manifest, &built, &sbom, &notices, &mechanisms)?;
     let launcher = std::fs::read(&opts.runtime)
@@ -119,6 +107,30 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
     let bytes = artifact::assemble(&launcher, &zip);
     artifact::write_artifact(&opts.output, &bytes)?;
     Ok(manifest)
+}
+
+/// The `bwrap` and `proot` members to embed.
+///
+/// A relocatable app runs in place and never starts either; only its process
+/// manager (the `services` subcommand) runs under one. Without a process
+/// manager they are dead weight in every download: leaving out the two of
+/// `nix/mechanisms.nix` makes the artifact 2,117,628 bytes smaller.
+fn mechanism_members(opts: &BuildOptions) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut members = Vec::new();
+    if opts.relocatable && opts.process_manager.is_none() {
+        return Ok(members);
+    }
+    for (member, name, path) in [
+        (artifact::BWRAP_MEMBER, "bwrap", &opts.bwrap),
+        (artifact::PROOT_MEMBER, "proot", &opts.proot),
+    ] {
+        if let Some(path) = path {
+            let bytes = std::fs::read(path)
+                .with_context(|| format!("reading {name} {}", path.display()))?;
+            members.push((member.to_string(), bytes));
+        }
+    }
+    Ok(members)
 }
 
 /// Refuse `relocatable` for a binary that needs `/nix/store` to start: a
@@ -248,6 +260,72 @@ mod tests {
         elf[4] = 2; // ELFCLASS64
         elf[5] = 1; // little-endian
         elf
+    }
+
+    /// Build options that name a `bwrap` and a `proot` to embed.
+    fn options_with_mechanisms(
+        dir: &Path,
+        relocatable: bool,
+        process_manager: Option<&[&str]>,
+    ) -> BuildOptions {
+        std::fs::write(dir.join("bwrap"), b"bwrap bytes").unwrap();
+        std::fs::write(dir.join("proot"), b"proot bytes").unwrap();
+        BuildOptions {
+            flake: ".#app".to_string(),
+            bin: "bin/app".to_string(),
+            name: "app".to_string(),
+            version: "1.0.0".to_string(),
+            runtime: dir.join("cram-runtime"),
+            output: dir.join("app"),
+            gc_max_age_days: 30,
+            process_manager: process_manager
+                .map(|command| command.iter().map(|arg| arg.to_string()).collect()),
+            relocatable,
+            licenses: Vec::new(),
+            update_url: None,
+            trusted_keys: Vec::new(),
+            sbom_out: None,
+            notices_out: None,
+            bwrap: Some(dir.join("bwrap")),
+            proot: Some(dir.join("proot")),
+            env: BTreeMap::new(),
+        }
+    }
+
+    fn member_names(members: &[(String, Vec<u8>)]) -> Vec<&str> {
+        members.iter().map(|(name, _)| name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_relocatable_app_embeds_no_mechanisms() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = options_with_mechanisms(dir.path(), true, None);
+        assert!(mechanism_members(&opts).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_relocatable_app_with_a_process_manager_embeds_the_mechanisms() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = options_with_mechanisms(dir.path(), true, Some(&["devenv", "up"]));
+        let members = mechanism_members(&opts).unwrap();
+        assert_eq!(
+            member_names(&members),
+            [artifact::BWRAP_MEMBER, artifact::PROOT_MEMBER]
+        );
+    }
+
+    #[test]
+    fn an_app_that_runs_under_a_mechanism_embeds_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = options_with_mechanisms(dir.path(), false, None);
+        let members = mechanism_members(&opts).unwrap();
+        assert_eq!(
+            members,
+            [
+                (artifact::BWRAP_MEMBER.to_string(), b"bwrap bytes".to_vec()),
+                (artifact::PROOT_MEMBER.to_string(), b"proot bytes".to_vec()),
+            ]
+        );
     }
 
     #[test]

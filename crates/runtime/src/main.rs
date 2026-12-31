@@ -68,15 +68,17 @@ fn run() -> Result<()> {
         _ => {}
     }
 
-    store::ensure_mechanisms(&self_path)?;
     let private_store = store::private_store_requested();
     // A relocatable binary needs nothing at /nix/store, so it runs from its
     // real location with no mechanism: nothing it starts inherits a sandbox or
     // proot's tracer.
     let in_place = manifest.binary.relocatable;
     let mechanism = if in_place {
+        // Nor does it look for bwrap/proot in the artifact: `cram build` leaves
+        // them out, and looking reads the whole archive again on every start.
         mechanism::Mechanism::Direct
     } else {
+        store::ensure_mechanisms(&self_path)?;
         choose_mechanism(&manifest, private_store)?
     };
     prepare_store(

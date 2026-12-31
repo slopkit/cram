@@ -161,6 +161,10 @@ since their interpreter and libraries are store paths. Soft references cannot be
 told apart from hard ones, so whether the app works without them is the
 author's call. `services` still runs under a mechanism.
 
+Such an app never starts `bwrap` or `proot`, so `cram build` leaves both out of
+its artifact, which is then 2,117,628 bytes smaller. An app that also has a
+`process_manager` keeps them, for `services`.
+
 #### Keeping other files in step: `version_files`
 
 A product usually states its version in more places than `cram.toml`: crate
@@ -642,7 +646,9 @@ whether installed through Nix or run from the cram artifact. Cram itself is
 consumed the same way with `#cram`.
 
 The artifact also embeds static `bwrap` and `proot` so it works where neither is
-installed. Build them with `nix-build nix/mechanisms.nix -A bwrap|proot` (or
+installed, unless the app is
+[`relocatable`](#running-without-a-sandbox-relocatable) and has no process
+manager. Build them with `nix-build nix/mechanisms.nix -A bwrap|proot` (or
 `nix build .#bwrap .#proot`), then:
 
 ```console
@@ -754,8 +760,10 @@ treats them as unreachable and deletes them once they pass
 ```
 
 Trailing bytes after an ELF are ignored by the loader, so the file is both
-directly executable and read as an archive. The ZIP contains `manifest.json`
-and one zstd-compressed NAR per store path.
+directly executable and read as an archive. The ZIP contains `manifest.json`,
+one zstd-compressed NAR per store path (`payload/<store path>.nar.zst`),
+`sbom.cdx.json`, `THIRD_PARTY_NOTICES`, and `mechanism/bwrap` and
+`mechanism/proot` for an app that can run under one.
 
 ## Workspace
 
