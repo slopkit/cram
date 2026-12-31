@@ -12,6 +12,8 @@ workflow:
 # The consumer imports the check component; the job runs in THIS repository:
 # download the published binary, sync the Execution Shell, enforce the stack.
 include:
+  # What devenv.nix installs, into the Nix cache that agent sessions read.
+  - component: $CI_SERVER_FQDN/slopkit/attic-push/devenv@main
   # Run the Protector build this repository pins, not `latest`: a later
   # revision renders the Execution Shell differently, and the gate then
   # reports the pinned render as drift. `.protector/stack.nix` is the source
