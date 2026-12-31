@@ -149,8 +149,7 @@ mod tests {
             .unwrap();
         }
 
-        // Root is only a; b is its (unreachable-but-referenced?) -- actually b
-        // references a, so b is a referrer, not reachable from a.
+        // Root is only a; b references a, so b is not reachable from it.
         let mut roots = BTreeSet::new();
         roots.insert("/nix/store/aaa-a".to_string());
 
