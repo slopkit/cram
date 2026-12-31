@@ -4,6 +4,10 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     crane.url = "github:ipetkov/crane";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay/a1f0647af3cee99ebb5588c72b326ec46437bd9f";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -11,6 +15,7 @@
       self,
       nixpkgs,
       crane,
+      rust-overlay,
     }:
     let
       systems = [
@@ -26,7 +31,14 @@
           # runtime is embedded in every artifact and must start where no store
           # or dynamic loader exists.
           staticPkgs = pkgs.pkgsStatic;
-          craneLib = crane.mkLib staticPkgs;
+          # The Rust of rust-toolchain.toml, not that of nixpkgs, with the standard
+          # library for musl on this system.
+          craneLib = (crane.mkLib staticPkgs).overrideToolchain (
+            p:
+            ((rust-overlay.lib.mkRustBin { } p).fromRustupToolchainFile ./rust-toolchain.toml).override {
+              targets = [ staticPkgs.stdenv.hostPlatform.rust.rustcTarget ];
+            }
+          );
 
           # Rust sources plus the manifests. Everything else (flake.nix, CI,
           # docs) is excluded so unrelated changes do not invalidate the build.
@@ -111,11 +123,8 @@
         in
         {
           default = pkgs.mkShell {
-            packages = with pkgs; [
-              cargo
-              rustc
-              clippy
-              rustfmt
+            packages = [
+              ((rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile ./rust-toolchain.toml)
             ];
           };
         }
