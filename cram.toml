@@ -16,7 +16,7 @@ trusted_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKZwtJymGjIX9mj3pAPwIcA/cCK
 
 [[app]]
 name     = "cram"
-version  = "0.2.0"
+version  = "0.3.0"
 domain   = "cram.slopkit.dev"
 channels = ["stable"]
 # `.#cram`, not the `.#default` suite: the suite's bin/ holds symlinks into
