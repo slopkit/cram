@@ -30,11 +30,14 @@
 
           # Rust sources plus the manifests. Everything else (flake.nix, CI,
           # docs) is excluded so unrelated changes do not invalidate the build.
+          # .cargo/config.toml holds the compile-time options of the bundled
+          # SQLite: without it the launcher is 430 KB larger.
           src = pkgs.lib.fileset.toSource {
             root = ./.;
             fileset = pkgs.lib.fileset.unions [
               (pkgs.lib.fileset.fileFilter (f: f.hasExt "rs") ./.)
               (pkgs.lib.fileset.fileFilter (f: f.name == "Cargo.toml" || f.name == "Cargo.lock") ./.)
+              ./.cargo/config.toml
             ];
           };
 

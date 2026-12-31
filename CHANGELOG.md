@@ -23,11 +23,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - `cram build` leaves `bwrap` and `proot` out of the artifact of a `relocatable`
   app without a process manager, which never starts them. The artifact is
-  2,117,628 bytes smaller (cram itself: 9,279,896 to 7,162,268). The launcher
-  of such an app no longer looks for them or extracts them to
-  `$XDG_DATA_HOME/cram/bin`.
+  2,117,628 bytes smaller. The launcher of such an app no longer looks for them
+  or extracts them to `$XDG_DATA_HOME/cram/bin`.
 
 - The release component's `cram:npm-publish` job runs on Node 26 instead of 24.
+- The launcher at the front of every artifact is 578,560 bytes smaller
+  (3,796,768 instead of 4,375,328). Its SQLite is built without full-text
+  search, R-tree, JSON and other parts the store database never uses, and its
+  zstd without the decoders for formats older than zstd 0.8, which no artifact
+  contains. The `cram` binary is 131,072 bytes smaller.
 
 - An artifact holds `bwrap` and `proot` without symbols and zstd-compressed:
   0.53 MB instead of 2.12 MB. The launcher checks each against the checksum
