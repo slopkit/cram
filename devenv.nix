@@ -29,10 +29,12 @@ in
 
   # cargo-zigbuild ships its own zig (wrapped), so no musl-gcc is needed.
   packages = [
+    pkgs.bubblewrap # the launcher's tests start an app under each mechanism
     pkgs.cargo-zigbuild
     pkgs.gnutar
     pkgs.openssh # ssh-keygen signs artifacts
     pkgs.perl # the release scripts read web pages with it
+    pkgs.proot
   ]
   ++ lib.optional (mbx != null) mbx;
 
