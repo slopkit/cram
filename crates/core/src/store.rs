@@ -115,37 +115,57 @@ pub fn ensure_mechanisms(self_path: &Path) -> Result<()> {
     let artifact_mtime = std::fs::metadata(self_path)
         .and_then(|meta| meta.modified())
         .ok();
-    for (member, name) in [
-        (artifact::BWRAP_MEMBER, "bwrap"),
-        (artifact::PROOT_MEMBER, "proot"),
-    ] {
-        let target = dir.join(name);
+    // Opened once, and only when something has to be extracted: opening
+    // reads the whole archive.
+    let mut archive = None;
+    for mechanism in artifact::BUNDLED_MECHANISMS {
+        let target = dir.join(mechanism.name);
         if is_current(&target, artifact_mtime) {
             continue;
         }
-        let mut file = File::open(self_path)?;
-        if !artifact::member_exists(&mut file, member)? {
+        let archive = match &mut archive {
+            Some(archive) => archive,
+            None => archive.insert(artifact::open_archive(&mut File::open(self_path)?)?),
+        };
+        let Some(binary) = mechanism.read(archive)? else {
             continue;
-        }
-        let bytes = artifact::read_member(&mut File::open(self_path)?, member)?;
+        };
         std::fs::create_dir_all(&dir)
             .with_context(|| format!("creating bin dir {}", dir.display()))?;
-        // Write beside the target and rename, so an interrupted extraction
-        // never leaves a truncated mechanism behind.
-        let staging = dir.join(format!(".{name}.tmp"));
-        std::fs::write(&staging, &bytes)
-            .with_context(|| format!("writing bundled {}", staging.display()))?;
+        install_executable(&dir, mechanism.name, &binary)?;
+    }
+    Ok(())
+}
+
+/// Write `bytes` as the executable `dir/name`, so that the name only ever
+/// refers to a complete file.
+///
+/// The file is written beside the target, flushed to disk, and renamed over
+/// it: a run that is killed, a full disk, or a power cut leaves the old file
+/// or none, never a truncated mechanism that every later start would execute.
+/// The staging name holds the process id, because the bin directory is shared
+/// by every cram app and two first runs can extract at the same time.
+fn install_executable(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    use std::io::Write as _;
+    let target = dir.join(name);
+    let staging = dir.join(format!(".tmp-{name}-{}", std::process::id()));
+    let written = (|| -> Result<()> {
+        let mut file = File::create(&staging)?;
+        file.write_all(bytes)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mut perms = std::fs::metadata(&staging)?.permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(&staging, perms)?;
+            file.set_permissions(std::fs::Permissions::from_mode(0o755))?;
         }
-        std::fs::rename(&staging, &target)
-            .with_context(|| format!("installing bundled {}", target.display()))?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = written {
+        let _ = std::fs::remove_file(&staging);
+        return Err(err).with_context(|| format!("writing bundled {}", staging.display()));
     }
-    Ok(())
+    std::fs::rename(&staging, &target)
+        .with_context(|| format!("installing bundled {}", target.display()))
 }
 
 /// Whether an extracted mechanism still matches the artifact it came from.

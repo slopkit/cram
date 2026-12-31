@@ -17,8 +17,97 @@ pub const TRAILER_LEN: u64 = 16;
 pub const MANIFEST_MEMBER: &str = "manifest.json";
 pub const SBOM_MEMBER: &str = "sbom.cdx.json";
 pub const NOTICES_MEMBER: &str = "THIRD_PARTY_NOTICES";
-pub const BWRAP_MEMBER: &str = "mechanism/bwrap";
-pub const PROOT_MEMBER: &str = "mechanism/proot";
+
+/// A static helper binary an artifact can carry (bwrap, proot).
+pub struct BundledMechanism {
+    /// File name under `<data>/cram/bin`.
+    pub name: &'static str,
+    /// Member that holds the binary as it is. Launchers up to 0.2.0 read
+    /// only this one.
+    pub raw_member: &'static str,
+    /// Member that holds the binary zstd-compressed, with a checksum of the
+    /// binary in the frame. Stripped and compressed, proot and bwrap take
+    /// 0.53 MB of an artifact instead of 2.12 MB.
+    pub zstd_member: &'static str,
+}
+
+pub const BWRAP: BundledMechanism = BundledMechanism {
+    name: "bwrap",
+    raw_member: "mechanism/bwrap",
+    zstd_member: "mechanism/bwrap.zst",
+};
+pub const PROOT: BundledMechanism = BundledMechanism {
+    name: "proot",
+    raw_member: "mechanism/proot",
+    zstd_member: "mechanism/proot.zst",
+};
+pub const BUNDLED_MECHANISMS: [&BundledMechanism; 2] = [&BWRAP, &PROOT];
+
+/// Whether `launcher` reads the compressed mechanism members. A launcher that
+/// does has their names in its binary. One built before the compressed form
+/// existed looks for the raw members only, and would start the app without a
+/// bundled mechanism.
+pub fn launcher_reads_zstd_mechanisms(launcher: &[u8]) -> bool {
+    BUNDLED_MECHANISMS.iter().all(|mechanism| {
+        let name = mechanism.zstd_member.as_bytes();
+        launcher.windows(name.len()).any(|window| window == name)
+    })
+}
+
+impl BundledMechanism {
+    /// The `(member name, bytes)` to store `binary` under: compressed for a
+    /// launcher that reads that, as it is otherwise.
+    pub fn pack(&self, compress: bool, binary: &[u8]) -> Result<(String, Vec<u8>)> {
+        if !compress {
+            return Ok((self.raw_member.to_string(), binary.to_vec()));
+        }
+        let mut compressor = zstd::bulk::Compressor::new(crate::payload::ZSTD_LEVEL)?;
+        // The checksum is what lets the launcher refuse a damaged binary
+        // instead of installing it. The frame also records the size.
+        compressor.set_parameter(zstd::zstd_safe::CParameter::ChecksumFlag(true))?;
+        let compressed = compressor
+            .compress(binary)
+            .with_context(|| format!("compressing {}", self.name))?;
+        Ok((self.zstd_member.to_string(), compressed))
+    }
+
+    /// The binary an artifact carries, from the compressed member or the raw
+    /// one. `None` when the artifact has neither.
+    pub fn read(&self, archive: &mut Archive) -> Result<Option<Vec<u8>>> {
+        if let Some(compressed) = member_bytes(archive, self.zstd_member)? {
+            // zstd checks the size and the checksum the packer wrote, so a
+            // damaged member fails here.
+            let binary = zstd::decode_all(&compressed[..])
+                .with_context(|| format!("bundled {} is damaged", self.name))?;
+            return Ok(Some(binary));
+        }
+        member_bytes(archive, self.raw_member)
+    }
+}
+
+/// The ZIP of an artifact, held in memory.
+pub type Archive = zip::ZipArchive<Cursor<Vec<u8>>>;
+
+/// Open the ZIP of an artifact stream.
+pub fn open_archive<R: Read + Seek>(reader: &mut R) -> Result<Archive> {
+    Ok(zip::ZipArchive::new(Cursor::new(read_zip_bytes(reader)?))?)
+}
+
+/// A member's bytes, or `None` when the archive has no such member. The ZIP
+/// reader checks the member's CRC-32.
+fn member_bytes(archive: &mut Archive, name: &str) -> Result<Option<Vec<u8>>> {
+    // `by_name`, like every other read of the archive: `by_index` is a
+    // different code path in the zip crate and adds 30 KB to the launcher.
+    let mut file = match archive.by_name(name) {
+        Ok(file) => file,
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(err) => return Err(err).with_context(|| format!("reading artifact member `{name}`")),
+    };
+    let mut buf = Vec::with_capacity(file.size() as usize);
+    file.read_to_end(&mut buf)
+        .with_context(|| format!("reading artifact member `{name}`"))?;
+    Ok(Some(buf))
+}
 
 /// Append a ZIP archive and trailer to a launcher, producing the runnable artifact.
 pub fn assemble(launcher: &[u8], zip: &[u8]) -> Vec<u8> {
@@ -77,14 +166,6 @@ pub fn read_member<R: Read + Seek>(reader: &mut R, name: &str) -> Result<Vec<u8>
     let mut buf = Vec::with_capacity(file.size() as usize);
     file.read_to_end(&mut buf)?;
     Ok(buf)
-}
-
-/// Whether an artifact stream contains a given member.
-pub fn member_exists<R: Read + Seek>(reader: &mut R, name: &str) -> Result<bool> {
-    let zip_bytes = read_zip_bytes(reader)?;
-    let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes))?;
-    let exists = archive.by_name(name).is_ok();
-    Ok(exists)
 }
 
 /// Read and parse the embedded manifest from an artifact stream.
@@ -191,6 +272,66 @@ mod tests {
         let (start, len) = locate_zip(&mut cursor).unwrap();
         assert_eq!(start, launcher.len() as u64);
         assert_eq!(len, zip.len() as u64);
+    }
+
+    fn archive_with(members: &[(String, Vec<u8>)]) -> Archive {
+        use zip::write::SimpleFileOptions;
+        use zip::CompressionMethod;
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        for (name, bytes) in members {
+            writer.start_file(name.as_str(), stored).unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        zip::ZipArchive::new(writer.finish().unwrap()).unwrap()
+    }
+
+    /// Compressible bytes standing in for a mechanism binary.
+    fn binary() -> Vec<u8> {
+        b"static helper ".repeat(4096)
+    }
+
+    #[test]
+    fn compressed_mechanism_reads_back() {
+        let (member, packed) = PROOT.pack(true, &binary()).unwrap();
+        assert_eq!(member, "mechanism/proot.zst");
+        assert!(packed.len() < binary().len() / 10);
+        let mut archive = archive_with(&[(member, packed)]);
+        assert_eq!(PROOT.read(&mut archive).unwrap(), Some(binary()));
+        assert_eq!(BWRAP.read(&mut archive).unwrap(), None);
+    }
+
+    #[test]
+    fn mechanism_stays_raw_for_a_launcher_that_does_not_name_the_compressed_members() {
+        let old_launcher = b"\x7fELF... mechanism/bwrap mechanism/proot";
+        assert!(!launcher_reads_zstd_mechanisms(old_launcher));
+        let launcher = b"\x7fELF... mechanism/bwrap.zst mechanism/proot.zst";
+        assert!(launcher_reads_zstd_mechanisms(launcher));
+
+        let (member, packed) = BWRAP.pack(false, &binary()).unwrap();
+        assert_eq!(member, "mechanism/bwrap");
+        assert_eq!(packed, binary());
+        let mut archive = archive_with(&[(member, packed)]);
+        assert_eq!(BWRAP.read(&mut archive).unwrap(), Some(binary()));
+    }
+
+    #[test]
+    fn damaged_compressed_mechanism_is_refused() {
+        let (member, packed) = PROOT.pack(true, &binary()).unwrap();
+
+        // The ZIP's CRC covers the bytes it stores, so these members read
+        // fine as ZIP members; it is the zstd frame that says no.
+        let mut cut = archive_with(&[(member.clone(), packed[..packed.len() - 4].to_vec())]);
+        let err = PROOT.read(&mut cut).unwrap_err();
+        assert!(format!("{err:#}").contains("bundled proot is damaged"));
+
+        // Same size, other content: only the frame's checksum can tell.
+        let other = b"static hacker ".repeat(4096);
+        let (_, mut swapped) = PROOT.pack(true, &other).unwrap();
+        let len = swapped.len();
+        swapped[len - 4..].copy_from_slice(&packed[packed.len() - 4..]);
+        let mut wrong = archive_with(&[(member, swapped)]);
+        assert!(PROOT.read(&mut wrong).is_err());
     }
 
     #[test]

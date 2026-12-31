@@ -99,36 +99,43 @@ pub fn build(opts: &BuildOptions) -> Result<Manifest> {
         std::fs::write(path, &notices).with_context(|| format!("writing {}", path.display()))?;
     }
 
-    let mechanisms = mechanism_members(opts)?;
-
-    let zip = build_zip(&manifest, &built, &sbom, &notices, &mechanisms)?;
     let launcher = std::fs::read(&opts.runtime)
         .with_context(|| format!("cannot read runtime launcher {}", opts.runtime.display()))?;
+    let compress = artifact::launcher_reads_zstd_mechanisms(&launcher);
+    let mechanisms = mechanism_members(opts, compress)?;
+
+    let zip = build_zip(&manifest, &built, &sbom, &notices, &mechanisms)?;
     let bytes = artifact::assemble(&launcher, &zip);
     artifact::write_artifact(&opts.output, &bytes)?;
     Ok(manifest)
 }
 
-/// The `bwrap` and `proot` members to embed.
+/// The `bwrap` and `proot` members to embed, compressed for a launcher that
+/// reads them that way.
 ///
 /// A relocatable app runs in place and never starts either; only its process
 /// manager (the `services` subcommand) runs under one. Without a process
-/// manager they are dead weight in every download: leaving out the two of
-/// `nix/mechanisms.nix` makes the artifact 2,117,628 bytes smaller.
-fn mechanism_members(opts: &BuildOptions) -> Result<Vec<(String, Vec<u8>)>> {
+/// manager they are dead weight in every download, so they are left out.
+fn mechanism_members(opts: &BuildOptions, compress: bool) -> Result<Vec<(String, Vec<u8>)>> {
     let mut members = Vec::new();
     if opts.relocatable && opts.process_manager.is_none() {
         return Ok(members);
     }
-    for (member, name, path) in [
-        (artifact::BWRAP_MEMBER, "bwrap", &opts.bwrap),
-        (artifact::PROOT_MEMBER, "proot", &opts.proot),
+    for (mechanism, path) in [
+        (&artifact::BWRAP, &opts.bwrap),
+        (&artifact::PROOT, &opts.proot),
     ] {
-        if let Some(path) = path {
-            let bytes = std::fs::read(path)
-                .with_context(|| format!("reading {name} {}", path.display()))?;
-            members.push((member.to_string(), bytes));
-        }
+        let Some(path) = path else { continue };
+        let binary = std::fs::read(path)
+            .with_context(|| format!("reading {} {}", mechanism.name, path.display()))?;
+        members.push(mechanism.pack(compress, &binary)?);
+    }
+    if !members.is_empty() && !compress {
+        eprintln!(
+            "note: launcher {} is from before cram compressed bwrap and proot; \
+             storing them uncompressed",
+            opts.runtime.display()
+        );
     }
     Ok(members)
 }
@@ -300,17 +307,17 @@ mod tests {
     fn a_relocatable_app_embeds_no_mechanisms() {
         let dir = tempfile::tempdir().unwrap();
         let opts = options_with_mechanisms(dir.path(), true, None);
-        assert!(mechanism_members(&opts).unwrap().is_empty());
+        assert!(mechanism_members(&opts, true).unwrap().is_empty());
     }
 
     #[test]
     fn a_relocatable_app_with_a_process_manager_embeds_the_mechanisms() {
         let dir = tempfile::tempdir().unwrap();
         let opts = options_with_mechanisms(dir.path(), true, Some(&["devenv", "up"]));
-        let members = mechanism_members(&opts).unwrap();
+        let members = mechanism_members(&opts, true).unwrap();
         assert_eq!(
             member_names(&members),
-            [artifact::BWRAP_MEMBER, artifact::PROOT_MEMBER]
+            [artifact::BWRAP.zstd_member, artifact::PROOT.zstd_member]
         );
     }
 
@@ -318,12 +325,22 @@ mod tests {
     fn an_app_that_runs_under_a_mechanism_embeds_them() {
         let dir = tempfile::tempdir().unwrap();
         let opts = options_with_mechanisms(dir.path(), false, None);
-        let members = mechanism_members(&opts).unwrap();
         assert_eq!(
-            members,
+            member_names(&mechanism_members(&opts, true).unwrap()),
+            [artifact::BWRAP.zstd_member, artifact::PROOT.zstd_member]
+        );
+        // For a launcher that reads only the raw members.
+        assert_eq!(
+            mechanism_members(&opts, false).unwrap(),
             [
-                (artifact::BWRAP_MEMBER.to_string(), b"bwrap bytes".to_vec()),
-                (artifact::PROOT_MEMBER.to_string(), b"proot bytes".to_vec()),
+                (
+                    artifact::BWRAP.raw_member.to_string(),
+                    b"bwrap bytes".to_vec()
+                ),
+                (
+                    artifact::PROOT.raw_member.to_string(),
+                    b"proot bytes".to_vec()
+                ),
             ]
         );
     }

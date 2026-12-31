@@ -162,7 +162,7 @@ told apart from hard ones, so whether the app works without them is the
 author's call. `services` still runs under a mechanism.
 
 Such an app never starts `bwrap` or `proot`, so `cram build` leaves both out of
-its artifact, which is then 2,117,628 bytes smaller. An app that also has a
+its artifact, which is then 0.53 MB smaller. An app that also has a
 `process_manager` keeps them, for `services`.
 
 #### Keeping other files in step: `version_files`
@@ -658,11 +658,19 @@ $ cram build --flake nixpkgs#hello --bin bin/hello --name hello --version 1.0.0 
     -o hello
 ```
 
+The artifact holds them zstd-compressed, as `mechanism/bwrap.zst` and
+`mechanism/proot.zst`: 0.53 MB together. A launcher from cram 0.2.0 or older
+reads only the uncompressed `mechanism/bwrap` and `mechanism/proot`, so for
+such a `--runtime` `cram build` stores them that way and says so. Every
+launcher since reads both forms.
+
 On first run the launcher extracts these to `$XDG_DATA_HOME/cram/bin` and
-prefers an existing system binary, then the bundled one. A newer artifact
-replaces an older extraction, so a bundled mechanism upgrade takes effect. The
-mechanism ladder is `bwrap` (unprivileged user namespaces) then `proot` (pure
-userspace); `direct` runs the app without a sandbox when no bind is needed.
+prefers an existing system binary, then the bundled one. A binary that does not
+match the checksum stored with it is an error, and is not installed. A newer
+artifact replaces an older extraction, so a bundled mechanism upgrade takes
+effect. The mechanism ladder is `bwrap` (unprivileged user namespaces) then
+`proot` (pure userspace); `direct` runs the app without a sandbox when no bind
+is needed.
 
 `bwrap` gets a tmpfs overlay over the system `/nix/store` when one exists, so
 the per-path store binds can create their mount points in a store that is
@@ -672,7 +680,8 @@ falls back to `proot` instead of failing on the first bind.
 The bundled `proot` is 5.5.0 on x86_64, from upstream's static release, because
 5.4.0 corrupts memory in multithreaded programs (`cargo`, `lld`) under the
 ptrace fallback. aarch64 keeps the 5.4.0 Alpine apk until upstream publishes an
-aarch64 static build.
+aarch64 static build. Both mechanisms are built without symbols; upstream's
+`proot` release also carries debug info, which `nix/mechanisms.nix` strips.
 
 ### Clean-room test
 
@@ -762,8 +771,8 @@ treats them as unreachable and deletes them once they pass
 Trailing bytes after an ELF are ignored by the loader, so the file is both
 directly executable and read as an archive. The ZIP contains `manifest.json`,
 one zstd-compressed NAR per store path (`payload/<store path>.nar.zst`),
-`sbom.cdx.json`, `THIRD_PARTY_NOTICES`, and `mechanism/bwrap` and
-`mechanism/proot` for an app that can run under one.
+`sbom.cdx.json`, `THIRD_PARTY_NOTICES`, and `mechanism/bwrap.zst` and
+`mechanism/proot.zst` for an app that can run under one.
 
 ## Workspace
 
