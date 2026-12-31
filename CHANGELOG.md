@@ -38,6 +38,15 @@ All notable changes to this project are documented here. The format follows [Kee
   stored with it before it installs it. `cram build` with a `--runtime` from
   cram 0.2.0 or older stores them uncompressed, as that launcher expects.
 
+### Fixed
+
+- A signal such as `SIGTERM` to an app that runs under `bwrap` or `proot` reaches
+  the app. It ended only `bwrap`, and `proot` ignored it, so after a `kill` or a
+  timeout the app ran on. The launcher now stays as the app's parent, passes the
+  signal on and exits with the app's code. After Ctrl-C the shell prompt comes
+  back when the app has finished, not before. An app gets the fix with its next
+  release.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

@@ -677,6 +677,12 @@ the per-path store binds can create their mount points in a store that is
 root-owned. The probe uses the same layout: a host that refuses the overlay
 falls back to `proot` instead of failing on the first bind.
 
+Under either of them the launcher stays as the app's parent. It passes on
+`SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGUSR1` and `SIGUSR2`, and exits with
+the app's exit code. `SIGKILL` cannot be passed on: it ends the launcher, and the
+app runs on. With `direct` the app replaces the launcher and gets every signal
+itself.
+
 The bundled `proot` is 5.5.0 on x86_64, from upstream's static release, because
 5.4.0 corrupts memory in multithreaded programs (`cargo`, `lld`) under the
 ptrace fallback. aarch64 keeps the 5.4.0 Alpine apk until upstream publishes an

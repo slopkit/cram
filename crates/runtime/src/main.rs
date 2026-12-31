@@ -1,6 +1,8 @@
 //! The launcher binary. Its payload is appended by `cram build`;
 //! when run as a bare binary it reads its own artifact and executes the app.
 
+mod supervise;
+
 use anyhow::{bail, Context, Result};
 use cram_core::{
     artifact, gc,
@@ -393,12 +395,15 @@ fn exec(
         store::private_binds(&all)?
     };
 
-    let mut command = mechanism::build_command(mechanism, &binds, argv)?;
-    command.envs(build_env(manifest, self_path, private_store, in_place)?);
-
-    if let Some(cwd) = &manifest.binary.cwd {
-        command.current_dir(cwd);
-    }
+    let env = build_env(manifest, self_path, private_store, in_place)?;
+    let build = |info_fd| -> Result<Command> {
+        let mut command = mechanism::build_command(mechanism, &binds, argv, info_fd)?;
+        command.envs(env);
+        if let Some(cwd) = &manifest.binary.cwd {
+            command.current_dir(cwd);
+        }
+        Ok(command)
+    };
 
     if std::env::var_os("CRAM_DEBUG").is_some() {
         eprintln!(
@@ -414,7 +419,10 @@ fn exec(
         );
     }
 
-    let err = command.exec();
+    if mechanism.virtualizes() {
+        std::process::exit(supervise::run(mechanism, build)?);
+    }
+    let err = build(None)?.exec();
     bail!("failed to exec {:?}: {err}", argv.first())
 }
 

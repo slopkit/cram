@@ -141,8 +141,14 @@ fn bwrap_mount_args(store_root: &Path, overlay: bool) -> Vec<String> {
     args
 }
 
-/// Build the command that runs `argv` with the private store bound in.
-pub fn build_command(mechanism: &Mechanism, binds: &[Bind], argv: &[String]) -> Result<Command> {
+/// Build the command that runs `argv` with the private store bound in. bwrap
+/// reports the pid of the program on `info_fd`; the others have no such option.
+pub fn build_command(
+    mechanism: &Mechanism,
+    binds: &[Bind],
+    argv: &[String],
+    info_fd: Option<i32>,
+) -> Result<Command> {
     let (program, rest) = argv
         .split_first()
         .ok_or_else(|| anyhow::anyhow!("empty argv"))?;
@@ -151,6 +157,9 @@ pub fn build_command(mechanism: &Mechanism, binds: &[Bind], argv: &[String]) -> 
         Mechanism::Direct => Command::new(program),
         Mechanism::Bwrap(bwrap) => {
             let mut command = Command::new(bwrap);
+            if let Some(fd) = info_fd {
+                command.args(["--info-fd".to_string(), fd.to_string()]);
+            }
             command.args(bwrap_mount_args(Path::new(STORE_ROOT), !binds.is_empty()));
             for (src, dst) in binds {
                 command.args(["--bind", src, dst]);
@@ -203,7 +212,7 @@ mod tests {
     #[test]
     fn bwrap_command_binds_then_separates_program() {
         let mechanism = Mechanism::Bwrap(PathBuf::from("/usr/bin/bwrap"));
-        let command = build_command(&mechanism, &binds(), &argv()).unwrap();
+        let command = build_command(&mechanism, &binds(), &argv(), None).unwrap();
         let args: Vec<String> = command
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
@@ -254,7 +263,7 @@ mod tests {
     #[test]
     fn proot_command_uses_colon_binds() {
         let mechanism = Mechanism::Proot(PathBuf::from("/usr/bin/proot"));
-        let command = build_command(&mechanism, &binds(), &argv()).unwrap();
+        let command = build_command(&mechanism, &binds(), &argv(), None).unwrap();
         let args: Vec<String> = command
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
@@ -267,6 +276,6 @@ mod tests {
     #[test]
     fn direct_with_binds_is_an_error() {
         let mechanism = Mechanism::Direct;
-        assert!(build_command(&mechanism, &binds(), &argv()).is_err());
+        assert!(build_command(&mechanism, &binds(), &argv(), None).is_err());
     }
 }

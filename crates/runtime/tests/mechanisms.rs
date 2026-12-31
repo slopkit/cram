@@ -1,16 +1,17 @@
 //! When the launcher extracts the bundled `bwrap` and `proot`. Each case runs
 //! the real `cram-runtime` on an artifact assembled here, with its own data
-//! directory.
+//! directory. And what a signal to the launcher does under a real one.
 
 use cram_core::artifact;
 use cram_core::manifest::{
     fingerprint, BinarySpec, Compat, GcPolicy, Manifest, ServicesSpec, StoreSpec, SCHEMA_VERSION,
 };
-use std::io::Write;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::Mutex;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
 
 /// An app with no payload whose binary is the host's shell, so it starts
 /// without a store.
@@ -66,15 +67,19 @@ fn artifact_bytes(manifest: &Manifest, with_mechanisms: bool) -> Vec<u8> {
     artifact::assemble(&launcher, &zip)
 }
 
+/// One at a time: a test that forks while another still holds its artifact
+/// open for writing makes that artifact "text file busy" to execute.
+fn spawn_guard() -> MutexGuard<'static, ()> {
+    static SPAWN: Mutex<()> = Mutex::new(());
+    SPAWN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// Run the artifact with `args` and return the directory its mechanisms are
 /// extracted to.
 fn run(dir: &Path, bytes: &[u8], args: &[&str]) -> PathBuf {
-    // One at a time: a test that forks while another still holds its artifact
-    // open for writing makes that artifact "text file busy" to execute.
-    static SPAWN: Mutex<()> = Mutex::new(());
-    let _guard = SPAWN
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = spawn_guard();
 
     let app = dir.join("demo");
     std::fs::write(&app, bytes).unwrap();
@@ -133,4 +138,108 @@ fn an_app_that_runs_under_a_mechanism_extracts_them() {
     let bin = run(dir.path(), &bytes, &["-c", "exit 0"]);
     assert!(bin.join("bwrap").is_file());
     assert!(bin.join("proot").is_file());
+}
+
+/// Whether the host has the mechanism and lets it work.
+fn usable(mechanism: &str) -> bool {
+    let args: &[&str] = match mechanism {
+        "bwrap" => &["--dev-bind", "/", "/", "/bin/sh", "-c", "true"],
+        _ => &["-r", "/", "/bin/sh", "-c", "true"],
+    };
+    Command::new(mechanism)
+        .args(args)
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Start `script` under each mechanism of this host, in a process group of its
+/// own, and once it printed `ready` hand it to `check` with the rest of its output.
+fn under_each_mechanism(
+    script: &str,
+    check: impl Fn(&str, Child, BufReader<std::process::ChildStdout>),
+) {
+    let bytes = artifact_bytes(&manifest(false, None), true);
+    for mechanism in ["bwrap", "proot"] {
+        if !usable(mechanism) {
+            eprintln!("skipping {mechanism}: not usable here");
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("demo");
+        let mut child = {
+            let _guard = spawn_guard();
+            std::fs::write(&app, &bytes).unwrap();
+            std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Command::new(&app)
+                .args(["-c", script])
+                .env("XDG_DATA_HOME", dir.path().join("data"))
+                .env("HOME", dir.path())
+                .env("CRAM_GC_OFF", "1")
+                .env("CRAM_MECHANISM", mechanism)
+                .env_remove("CRAM_DATA_HOME")
+                .env_remove("CRAM_PRIVATE_STORE")
+                .env_remove("CRAM_SYSTEM_STORE")
+                .stdout(Stdio::piped())
+                .process_group(0)
+                .spawn()
+                .unwrap()
+        };
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        assert_eq!(line, "ready\n", "{mechanism}");
+        check(mechanism, child, output);
+    }
+}
+
+/// `target` is a pid, or a process group when negative.
+fn kill(signal: i32, target: i32) {
+    // SAFETY: takes no pointers.
+    assert_eq!(unsafe { libc::kill(target, signal) }, 0);
+}
+
+/// Reads until the app is gone too: it holds the other end of the pipe.
+fn rest(mut output: BufReader<std::process::ChildStdout>) -> String {
+    let mut text = String::new();
+    output.read_to_string(&mut text).unwrap();
+    text
+}
+
+#[test]
+fn a_signal_reaches_the_app_and_its_exit_code_comes_back() {
+    let script = "trap 'echo stopped; exit 7' TERM; echo ready; while :; do sleep 0.01; done";
+    under_each_mechanism(script, |mechanism, mut child, output| {
+        kill(libc::SIGTERM, child.id() as i32);
+        assert_eq!(rest(output), "stopped\n", "{mechanism}");
+        assert_eq!(child.wait().unwrap().code(), Some(7), "{mechanism}");
+    });
+}
+
+#[test]
+fn an_app_without_a_handler_dies_of_the_signal() {
+    let script = "echo ready; exec sleep 60";
+    under_each_mechanism(script, |mechanism, mut child, output| {
+        kill(libc::SIGTERM, child.id() as i32);
+        assert_eq!(rest(output), "", "{mechanism}");
+        // proot's own code for an app that a signal ended is 255.
+        let code = if mechanism == "bwrap" { 128 + 15 } else { 255 };
+        assert_eq!(child.wait().unwrap().code(), Some(code), "{mechanism}");
+    });
+}
+
+/// proot survives a signal to the group, so there the app can get it twice.
+#[test]
+fn a_signal_to_the_group_reaches_the_app_once_and_the_launcher_waits_for_it() {
+    let script = "trap 'echo got' INT; echo ready; i=0; \
+        while [ $i -lt 50 ]; do sleep 0.01; i=$((i+1)); done; exit 5";
+    under_each_mechanism(script, |mechanism, mut child, output| {
+        kill(libc::SIGINT, -(child.id() as i32));
+        let text = rest(output);
+        if mechanism == "bwrap" {
+            assert_eq!(text, "got\n");
+        } else {
+            assert!(text.starts_with("got\n"), "{text}");
+        }
+        assert_eq!(child.wait().unwrap().code(), Some(5), "{mechanism}");
+    });
 }
