@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Signing a release with a gpg key takes `gpg` from cram's own `flake.lock`. It asked
+  GitHub for the newest nixpkgs before, and failed when the runner was over GitHub's
+  limit for questions without a login.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
