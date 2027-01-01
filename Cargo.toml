@@ -48,6 +48,19 @@ lto = true
 codegen-units = 1
 strip = true
 
+# The launcher (cram-runtime) alone; flake.nix builds it with this profile.
+# A panic there ends the process at once instead of unwinding: 266,240 bytes
+# less in every artifact (landing pads and their tables). Nothing in the
+# launcher catches a panic, and no cleanup hangs on `Drop`: extraction, the
+# mechanisms and an update write beside the target and rename, and the store
+# database is SQLite, which rolls an open transaction back at the next open.
+# Its panic hook (crates/runtime/src/main.rs) prints the message and exits
+# with 101, as an unwinding panic did; left alone the process would die of
+# SIGABRT. The CLI keeps unwinding: it has servers and temporary directories.
+[profile.launcher]
+inherits = "release"
+panic = "abort"
+
 # Full debug info is most of target/. Panics keep file and line for our own code.
 [profile.dev]
 debug = "line-tables-only"

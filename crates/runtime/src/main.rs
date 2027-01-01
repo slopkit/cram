@@ -20,11 +20,25 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn main() {
+    exit_on_panic();
     cram_core::http::install_crypto_provider();
     if let Err(err) = run() {
         eprintln!("cram: {err:#}");
         std::process::exit(1);
     }
+}
+
+/// The release launcher is built with `panic = "abort"` (profile `launcher` in
+/// Cargo.toml). Left alone, a panic would then end in SIGABRT and a core dump:
+/// `app info | head -1` is enough, `println!` panics on the closed pipe. So
+/// print the message as always and leave with the exit code a panicking Rust
+/// program has.
+fn exit_on_panic() {
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        print(info);
+        std::process::exit(101);
+    }));
 }
 
 fn run() -> Result<()> {
