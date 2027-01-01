@@ -599,7 +599,11 @@ dependencies cross-compile without a `musl-gcc` toolchain.
 The `dist` devenv command runs `build-static` and packages `dist/` for local
 use; it needs `zig`.
 
-The repository is also a Nix flake, and that is what CI and consumers use.
+The repository is also a Nix flake, and that is what CI and consumers use. The
+flake builds the launcher apart from the CLI: with the `launcher` profile of
+`Cargo.toml` (a panic ends it without unwinding), with packed relocations and
+without unwind tables in its C code, 479,152 bytes less than without. The
+launcher of `build-static` has none of that and works the same.
 `nix build .#cram` builds the static musl `cram` and `cram-runtime`, `.#bwrap` /
 `.#proot` the mechanisms, and `.#default` bundles all four. CI does a single
 `nix build .#default`, then exports `dist/` (`cram`, `cram-runtime`, `bwrap`,

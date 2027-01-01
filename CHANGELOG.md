@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- The launcher at the head of every app is 479,152 bytes smaller (3,788,432 to
+  3,309,280). The flake packs the relocations it applies to itself at start,
+  builds the C code in it without unwind tables, and builds the launcher so that
+  a panic ends it at once instead of unwinding. A panic still prints its message
+  and exits with code 101.
+
 ### Fixed
 
 - Signing a release with a gpg key takes `gpg` from cram's own `flake.lock`. It asked

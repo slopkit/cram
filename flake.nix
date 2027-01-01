@@ -58,16 +58,42 @@
             version = "0.3.0";
             inherit src;
             doCheck = false;
+            # A static-pie binary relocates itself at start. As RELA that is
+            # 24 bytes for each of the launcher's 5,685 pointers (136,440 B);
+            # RELR packs them into 1,584 B. musl applies RELR since 1.2.4.
+            CARGO_BUILD_RUSTFLAGS = "-C link-arg=-Wl,-z,pack-relative-relocs";
+            # SQLite, zstd and ring's C code without unwind tables: 81,920 B of
+            # the launcher. Rust never unwinds through them (a panic that leaves
+            # an `extern "C"` function aborts), so they only served a backtrace
+            # that crosses C code.
+            TARGET_CFLAGS = "-fno-asynchronous-unwind-tables -fno-unwind-tables";
           };
 
           cargoArtifacts = craneLib.buildDepsOnly commonArgs;
 
-          # A virtual workspace: `cargo build` builds every member, and crane's
-          # install hook places each bin (cram, cram-runtime) under $out/bin.
+          # The launcher is built on its own, with the `launcher` profile of
+          # Cargo.toml (`panic = "abort"`): a profile holds for a whole build,
+          # and the CLI keeps unwinding.
+          runtimeArgs = commonArgs // {
+            pname = "cram-runtime";
+            CARGO_PROFILE = "launcher";
+            cargoExtraArgs = "--locked -p cram-runtime";
+          };
+          runtime = craneLib.buildPackage (
+            runtimeArgs // { cargoArtifacts = craneLib.buildDepsOnly runtimeArgs; }
+          );
+
+          # A virtual workspace: `cargo build` builds every other member, and
+          # crane's install hook places each bin under $out/bin. The launcher
+          # is copied next to `cram`, where `cram build` looks for it.
           cram = craneLib.buildPackage (
             commonArgs
             // {
               inherit cargoArtifacts;
+              cargoExtraArgs = "--locked --workspace --exclude cram-runtime";
+              postInstall = ''
+                install -m755 ${runtime}/bin/cram-runtime $out/bin/cram-runtime
+              '';
               meta = {
                 description = "Pack a flake output into a single self-extracting binary";
                 license = pkgs.lib.licenses.asl20;
